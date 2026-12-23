@@ -220,7 +220,7 @@ public:
 
    Matrix3D* GetVisibilityMaskProjs() { return &m_nextProj[0]; }
 
-   // Automatic resolution: returns the scale to use for the given table and start measuring its speed
+   // Automatic resolution: returns the scale to use for the given table and start measuring its speed, or the one selected by the user if disabled
    float StartAutoResolution(const Settings& tableSettings);
    // Update the settings of the table from the measured speed, for the next time it is played
    void UpdateAutoResolution(Settings& tableSettings) const;

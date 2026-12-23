@@ -1522,8 +1522,8 @@ void VRDevice::RecenterTable()
 #if defined(ENABLE_XR)
 float VRDevice::StartAutoResolution(const Settings& tableSettings)
 {
-   m_autoResolutionEnabled = tableSettings.GetPlayerVR_AutoResolution() && tableSettings.GetPlayer_AAFactor() == 1.f;
-   const float scale = m_autoResolutionEnabled ? tableSettings.GetPlayerVR_AutoResolutionScale() : 1.f;
+   m_autoResolutionEnabled = tableSettings.GetPlayerVR_AutoResolution();
+   const float scale = m_autoResolutionEnabled ? tableSettings.GetPlayerVR_AutoResolutionScale() : tableSettings.GetPlayer_AAFactor();
    PLOGI << "Automatic resolution: " << (m_autoResolutionEnabled ? "enabled" : "disabled") << ", scale: " << scale;
    return scale;
 }
@@ -1531,7 +1531,7 @@ float VRDevice::StartAutoResolution(const Settings& tableSettings)
 void VRDevice::UpdateAutoResolution(Settings& tableSettings) const
 {
    // The user may have changed the settings while playing
-   if (!m_autoResolutionEnabled || !tableSettings.GetPlayerVR_AutoResolution() || tableSettings.GetPlayer_AAFactor() != 1.f)
+   if (!m_autoResolutionEnabled || !tableSettings.GetPlayerVR_AutoResolution())
       return;
    const float rate = m_autoResolution.GetRate();
    const VRAutoResolution::State current { tableSettings.GetPlayerVR_AutoResolutionScale(), tableSettings.GetPlayerVR_AutoResolutionRate() };

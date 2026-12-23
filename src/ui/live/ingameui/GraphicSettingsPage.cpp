@@ -253,11 +253,26 @@ void GraphicSettingsPage::BuildPage()
    // TODO this property is directly persisted. It does not follow the overall UI design: App/Table/Live state => Implement live state (will also enable table override)
    AddItem(std::make_unique<InGameUIItem>( //
       Settings::m_propPlayer_AAFactor, 100.f, "%4.1f %%"s, //
-      [this]() { return m_player->m_ptable->m_settings.GetPlayer_AAFactor(); }, //
+      [this]()
+      {
+         #if defined(ENABLE_XR)
+         if (const Settings& settings = m_player->m_ptable->m_settings; m_player->IsVR() && settings.GetPlayerVR_AutoResolution())
+            return settings.GetPlayerVR_AutoResolutionScale();
+         #endif
+         return m_player->m_ptable->m_settings.GetPlayer_AAFactor();
+      }, //
       [this](float, float v)
       {
+         string message = "This change will be applied after restarting the player."s;
+         #if defined(ENABLE_XR)
+         if (m_player->IsVR() && m_player->m_ptable->m_settings.GetPlayerVR_AutoResolution())
+         {
+            m_player->m_ptable->m_settings.SetPlayerVR_AutoResolution(false, false);
+            message = "Automatic resolution was switched off. "s + message;
+         }
+         #endif
          m_player->m_ptable->m_settings.SetPlayer_AAFactor(v, false);
-         m_notificationId = m_player->m_liveUI->PushNotification("This change will be applied after restarting the player."s, 3000, m_notificationId);
+         m_notificationId = m_player->m_liveUI->PushNotification(message, 3000, m_notificationId);
       }));
 
    #if defined(ENABLE_XR)

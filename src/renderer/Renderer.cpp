@@ -137,7 +137,7 @@ Renderer::Renderer(PinTable* const table, VPX::Window* wnd, VideoSyncMode& syncM
    float AAfactor = m_table->m_settings.GetPlayer_AAFactor();
    #if defined(ENABLE_XR)
    if (m_stereo3D == STEREO_VR)
-      AAfactor *= g_pplayer->m_vrDevice->StartAutoResolution(m_table->m_settings); // 1 if the user selected an AA factor
+      AAfactor = g_pplayer->m_vrDevice->StartAutoResolution(m_table->m_settings); // The AA factor selected by the user if disabled
    #endif
    const int renderWidthAA = (int)((float)m_renderWidth * AAfactor);
    const int renderHeightAA = (int)((float)m_renderHeight * AAfactor);

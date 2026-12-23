@@ -434,10 +434,17 @@ void LiveUI::RenderUI()
    Matrix3D matView[2];
    matView[0] = matRotate * matTranslate * Matrix3D::MatrixOrthoOffCenterRH(0.f, right, bottom, 0.f, 0.f, 1.f);
    if (m_rd->m_nEyes == 2)
-      matView[1] = matView[0];  
+      matView[1] = matView[0];
+   float stereoOffset = m_player->m_vrDevice ? ((float)m_player->m_vrDevice->GetEyeWidth() * 0.15f) : 0.f; // Stereo offset for VR (fake depth)
+   #if defined(ENABLE_XR) && defined(__ANDROID__)
+   // Render the UI as a panel in the real world instead of a fixed image in front of each eye.
+   // Limited to Android since it needs the shader with per eye projection, which was not rebuilt for DirectX.
+   if (m_player->m_vrDevice && m_rd->m_nEyes == 2 && m_player->m_vrDevice->GetUIMatrices(IsOpened() || m_inGameUI.IsVisible(), right, bottom, matView))
+      stereoOffset = 0.f;
+   #endif
    m_rd->m_uiShader->SetMatrix(ShaderUniform::matWorldView, &matView[0], m_rd->m_nEyes);
    m_rd->m_uiShader->SetVector(ShaderUniform::staticColor_Alpha,
-      m_player->m_vrDevice ? ((float)m_player->m_vrDevice->GetEyeWidth() * 0.15f) : 0.f, // Stereo offset for VR (fake depth)
+      stereoOffset,
       0.f, // Unused
       0.f, // Unused
       // A value of 1.0 should be sdrWhite * 80, while in the WCG colorspace 80 nits is 0.5

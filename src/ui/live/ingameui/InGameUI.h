@@ -17,6 +17,7 @@ public:
    ~InGameUI() = default;
 
    void Open(const string& page);
+   bool IsVisible() const { return !m_activePages.empty(); } // Also true during the closing animation
    bool IsOpened() const { return GetActivePage() != nullptr && GetActivePage()->IsActive(); }
    bool IsOpened(const string &page) const { return IsOpened() && m_navigationHistory.back() == page; }
    void Update();

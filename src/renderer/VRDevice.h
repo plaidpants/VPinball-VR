@@ -128,6 +128,7 @@
 #endif
 
 #include "parts/PartGroup.h"
+#include "VRUIPanel.h"
 
 class MeshBuffer;
 
@@ -217,6 +218,9 @@ public:
    std::shared_ptr<MeshBuffer> GetVisibilityMask() const { return m_visibilityMask; }
 
    Matrix3D* GetVisibilityMaskProjs() { return &m_nextProj[0]; }
+
+   // Get the per eye transforms from UI pixels to clip space, returns false if the headset was not located yet
+   bool GetUIMatrices(const bool interactive, const float uiWidth, const float uiHeight, Matrix3D uiToClip[2]);
 
    void EnableControllerViewCentering(bool enable) { m_controllerViewCentering = enable; }
    bool IsControllerViewCenteringEnabled() const { return m_controllerViewCentering; }
@@ -315,6 +319,11 @@ private:
    void ApplyDisplayRefreshRate();
 
    Matrix3D m_nextProj[2];
+
+   // Written by the render thread before requesting a frame to the logic thread, like the view matrices above
+   VRUIPanel::HeadState m_uiHead;
+   bool m_uiHeadValid = false;
+   VRUIPanel m_uiPanel;
 
    bool m_debugUtilsExtensionSupported = false;
    XrDebugUtilsMessengerEXT m_debugUtilsMessenger = XR_NULL_HANDLE;

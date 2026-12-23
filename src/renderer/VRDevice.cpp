@@ -1335,6 +1335,7 @@ void VRDevice::RenderFrame(RenderDevice* rd, const std::function<void(RenderTarg
          {
             Matrix3D view;
             XrPosef_ToMatrix3D(&view, &views[eye].pose);
+            m_uiHead.m_view[eye] = view;
             view = vpuScale * view * invVpuScale;
             m_nextProj[eye].SetPerspectiveFovRH(views[eye].fov.angleLeft, views[eye].fov.angleRight, views[eye].fov.angleDown, views[eye].fov.angleUp, zNear, zFar);
 
@@ -1347,6 +1348,22 @@ void VRDevice::RenderFrame(RenderDevice* rd, const std::function<void(RenderTarg
 
             m_roomProj[eye] = vpuScale * m_nextProj[eye];
             m_sceneProj[eye] = sceneScale * m_roomProj[eye];
+            m_uiHead.m_proj[eye] = m_nextProj[eye];
+         }
+
+         // Head pose used to place the UI (eyes are parallel on supported headsets, so the first one gives the orientation)
+         {
+            const bx::Quaternion orientation(views[0].pose.orientation.x, views[0].pose.orientation.y, views[0].pose.orientation.z, views[0].pose.orientation.w);
+            const bx::Vec3 forward = bx::mul(bx::Vec3(0.f, 0.f, -1.f), orientation);
+            const bx::Vec3 up = bx::mul(bx::Vec3(0.f, 1.f, 0.f), orientation);
+            m_uiHead.m_forward = Vertex3Ds { forward.x, forward.y, forward.z };
+            m_uiHead.m_up = Vertex3Ds { up.x, up.y, up.z };
+            m_uiHead.m_position = Vertex3Ds { //
+               0.5f * (views[0].pose.position.x + views[1].pose.position.x), //
+               0.5f * (views[0].pose.position.y + views[1].pose.position.y), //
+               0.5f * (views[0].pose.position.z + views[1].pose.position.z) };
+            m_uiHead.m_tanWidth = tanf(views[0].fov.angleRight) - tanf(views[0].fov.angleLeft);
+            m_uiHeadValid = m_uiHead.m_tanWidth > 0.f;
          }
 
          // Swapchain is acquired, rendered to, and released together for all views as a texture array
@@ -1499,6 +1516,14 @@ void VRDevice::RecenterTable()
 }
 
 #if defined(ENABLE_XR)
+bool VRDevice::GetUIMatrices(const bool interactive, const float uiWidth, const float uiHeight, Matrix3D uiToClip[2])
+{
+   if (!m_uiHeadValid || uiWidth <= 0.f || uiHeight <= 0.f)
+      return false;
+   m_uiPanel.Update(m_uiHead, interactive, uiWidth, uiHeight, uiToClip);
+   return true;
+}
+
 VRDevice::ViewAdjustMode VRDevice::ToggleViewAdjustMode(ViewAdjustMode mode)
 {
    m_viewAdjustMode = (m_viewAdjustMode == mode) ? ViewAdjustMode::None : mode;

@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import android.view.InputDevice
 import android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
@@ -29,6 +30,9 @@ import org.vpinball.app.vr.VrShell
 class VPinballActivity : ComponentActivity() {
     private companion object {
         const val TAG = "VPinballActivity"
+        const val EXTRA_RELAUNCH_TIME = "org.vpinball.app.RELAUNCH_TIME"
+        const val EXTRA_RELAUNCH_PID = "org.vpinball.app.RELAUNCH_PID"
+        const val MIN_RELAUNCH_INTERVAL_MS = 5000L
     }
 
     val viewModel: VPinballModel by viewModel()
@@ -37,7 +41,8 @@ class VPinballActivity : ComponentActivity() {
     // Falls back to the flat window when the headset's OpenXR runtime can't run the VR menu.
     private var useVrShell = BuildConfig.IS_VR
 
-    // One restart per process, so a genuinely broken runtime can't loop it.
+    // One restart per activity. The new process is told about it and must not restart again right away, so a genuinely
+    // broken runtime can't loop it. The old process may still create activities until it is killed: these do restart.
     private var relaunchAttempted = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,14 +70,23 @@ class VPinballActivity : ComponentActivity() {
      * fresh process releases it; if the shell still fails there, fall back to the flat menu.
      */
     private fun handleShellFailure() {
-        if (!relaunchAttempted) {
+        val lastRelaunch = intent?.getLongExtra(EXTRA_RELAUNCH_TIME, 0L) ?: 0L
+        val justRelaunched =
+            lastRelaunch != 0L &&
+                intent?.getIntExtra(EXTRA_RELAUNCH_PID, 0) != Process.myPid() &&
+                SystemClock.elapsedRealtime() - lastRelaunch < MIN_RELAUNCH_INTERVAL_MS
+        if (!relaunchAttempted && !justRelaunched) {
             relaunchAttempted = true
             Log.w(TAG, "VR shell failed to start; relaunching the app in a fresh process")
             try {
                 // Safety net in case the restart never takes: the flat menu still works.
                 useVrShell = false
                 setContent { AppContent() }
-                startActivity(Intent.makeRestartActivityTask(ComponentName(this, VPinballActivity::class.java)))
+                startActivity(
+                    Intent.makeRestartActivityTask(ComponentName(this, VPinballActivity::class.java))
+                        .putExtra(EXTRA_RELAUNCH_TIME, SystemClock.elapsedRealtime())
+                        .putExtra(EXTRA_RELAUNCH_PID, Process.myPid())
+                )
                 Handler(Looper.getMainLooper()).postDelayed({ Process.killProcess(Process.myPid()) }, 500)
                 return
             } catch (t: Throwable) {

@@ -1,0 +1,96 @@
+# Builds only the Quest/PICO APK, as a separate app which installs next to the released one
+name: quest-apk
+on:
+  push:
+    branches: [ quest-playable ]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  VERSION_START_SHA: ea558e7417f6f06fe567d34f0e33792a141b8e64
+  NDK_VERSION: 28.2.13676358
+  STRIP_NDK_VERSION: 27.2.12479018 # ndkVersion of standalone/android/app/build.gradle.kts
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bison nasm
+          SDKMANAGER=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | head -1)
+          (yes || true) | "$SDKMANAGER" --install "ndk;$NDK_VERSION" "ndk;$STRIP_NDK_VERSION" "platforms;android-35" > /dev/null
+          echo "ANDROID_NDK=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+      - name: Version
+        run: |
+          REVISION=$(git rev-list "$VERSION_START_SHA"..HEAD --count)
+          SHA_SHORT=$(git rev-parse --short HEAD)
+          field() { grep -Eo "$1\s+[0-9]+" src/core/vpversion.h | grep -Eo "[0-9]+$"; }
+          echo "REVISION=$REVISION" >> "$GITHUB_ENV"
+          echo "SHA_SHORT=$SHA_SHORT" >> "$GITHUB_ENV"
+          echo "VERSION_FULL=$(field VP_VERSION_MAJOR).$(field VP_VERSION_MINOR).$(field VP_VERSION_REV).$REVISION" >> "$GITHUB_ENV"
+          perl -i -pe"s/9999/$REVISION/g" src/core/git_version.h
+          perl -i -pe"s/unknown/$SHA_SHORT/g" src/core/git_version.h
+          echo "EXT_HASH=$(cat platforms/config.sh platforms/android-arm64-v8a/external.sh | sha256sum | cut -c1-12)" >> "$GITHUB_ENV"
+      - name: Restore external libraries
+        id: cache
+        uses: actions/cache/restore@v5
+        with:
+          path: external
+          key: quest-external-${{ env.EXT_HASH }}
+      - name: Build external libraries
+        run: BUILD_TYPE=Release ./platforms/android-arm64-v8a/external.sh
+      - if: steps.cache.outputs.cache-hit != 'true'
+        name: Save external libraries
+        uses: actions/cache/save@v5
+        with:
+          path: external
+          key: quest-external-${{ env.EXT_HASH }}
+      - name: Build libvpinball
+        run: |
+          cmake -DPLATFORM=android -DARCH=arm64-v8a -DCMAKE_BUILD_TYPE=Release -DENABLE_XR=ON -B build/android-arm64-v8a
+          cmake --build build/android-arm64-v8a -- -j$(nproc)
+      - name: Build app
+        env:
+          # Public test key, stored in the repository so that each build can update the previous one
+          ANDROID_KEYSTORE_FILE: ${{ github.workspace }}/standalone/android/playable-test.jks
+          ANDROID_KEYSTORE_PASSWORD: vpinball
+          ANDROID_KEY_ALIAS: vpinball
+          ANDROID_KEY_PASSWORD: vpinball
+        run: |
+          cd standalone/android
+          ./gradlew assembleVrRelease \
+            -PversionName="$VERSION_FULL" \
+            -Psha_short="$SHA_SHORT" \
+            -PvrVersionName="Playable $REVISION" \
+            -PvrIdSuffix=".playable" \
+            -PvrAppName="VPinball Playable"
+          mkdir -p "$GITHUB_WORKSPACE/apk"
+          cp app/build/outputs/apk/vr/release/*.apk "$GITHUB_WORKSPACE/apk/VPinball-Playable-$REVISION.apk"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: VPinball-Playable-${{ env.REVISION }}
+          path: apk/*.apk
+          archive: false
+          if-no-files-found: error

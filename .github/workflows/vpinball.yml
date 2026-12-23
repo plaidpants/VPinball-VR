@@ -1,6 +1,7 @@
 name: vpinball
 on:
   push:
+    branches-ignore: [ quest-playable ] # Headset only build, see quest-apk.yml
   # pull_request:
   workflow_dispatch:
     inputs:
@@ -112,7 +113,7 @@ jobs:
               {"platform":"windows","arch":"x64","config":"Release"},
               {"platform":"windows","arch":"x86","config":"Release"}
             ]}'
-            ANDROID_FLAVORS='["quest","pico","mobile"]'
+            ANDROID_FLAVORS='["vr","mobile"]'
           else
             DESKTOP='{"include":[
               {"os":"windows-2025-vs2026","type":"BGFX","platform":"windows","arch":"x64","config":"Release"},
@@ -604,7 +605,7 @@ jobs:
           perl -i -pe"s/unknown/${{ needs.version.outputs.sha_short }}/g" src/core/git_version.h
       - name: Build libvpinball
         run: |
-          if [[ "${{ matrix.flavor }}" == "quest" || "${{ matrix.flavor }}" == "pico" ]]; then
+          if [[ "${{ matrix.flavor }}" == "vr" ]]; then
             cmake \
                   -DPLATFORM=android \
                   -DARCH=arm64-v8a \

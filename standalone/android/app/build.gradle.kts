@@ -100,10 +100,14 @@ android {
             minSdk = 29
             // Optional display version (e.g. -PvrVersionName="Beta 0.40"), versionCode is unchanged
             project.findProperty("vrVersionName")?.let { versionName = it.toString() }
+            // Optional suffix to install a test build next to the released app (e.g. -PvrIdSuffix=".playable" -PvrAppName="VPinball Playable")
+            project.findProperty("vrIdSuffix")?.let { applicationIdSuffix = it.toString() }
+            manifestPlaceholders["appLabel"] = project.findProperty("vrAppName")?.toString() ?: "@string/app_name"
         }
         create("mobile") {
             dimension = "platform"
             buildConfigField("boolean", "IS_VR", "false")
+            manifestPlaceholders["appLabel"] = "@string/app_name"
         }
     }
 

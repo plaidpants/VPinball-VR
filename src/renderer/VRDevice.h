@@ -129,6 +129,7 @@
 
 #include "parts/PartGroup.h"
 #include "VRUIPanel.h"
+#include "VRAutoResolution.h"
 
 class MeshBuffer;
 
@@ -218,6 +219,11 @@ public:
    std::shared_ptr<MeshBuffer> GetVisibilityMask() const { return m_visibilityMask; }
 
    Matrix3D* GetVisibilityMaskProjs() { return &m_nextProj[0]; }
+
+   // Automatic resolution: returns the scale to use for the given table and start measuring its speed
+   float StartAutoResolution(const Settings& tableSettings);
+   // Update the settings of the table from the measured speed, for the next time it is played
+   void UpdateAutoResolution(Settings& tableSettings) const;
 
    // Get the per eye transforms from UI pixels to clip space, returns false if the headset was not located yet
    bool GetUIMatrices(const bool interactive, const float uiWidth, const float uiHeight, Matrix3D uiToClip[2]);
@@ -324,6 +330,9 @@ private:
    VRUIPanel::HeadState m_uiHead;
    bool m_uiHeadValid = false;
    VRUIPanel m_uiPanel;
+
+   VRAutoResolution m_autoResolution;
+   bool m_autoResolutionEnabled = false;
 
    bool m_debugUtilsExtensionSupported = false;
    XrDebugUtilsMessengerEXT m_debugUtilsMessenger = XR_NULL_HANDLE;

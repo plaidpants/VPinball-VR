@@ -260,6 +260,26 @@ void GraphicSettingsPage::BuildPage()
          m_notificationId = m_player->m_liveUI->PushNotification("This change will be applied after restarting the player."s, 3000, m_notificationId);
       }));
 
+   #if defined(ENABLE_XR)
+   if (m_player->IsVR())
+   {
+      AddItem(std::make_unique<InGameUIItem>( //
+         Settings::m_propPlayerVR_AutoResolution, //
+         [this]() { return m_player->m_ptable->m_settings.GetPlayerVR_AutoResolution(); }, //
+         [this](bool v)
+         {
+            Settings& tableSettings = m_player->m_ptable->m_settings;
+            if (v && !tableSettings.GetPlayerVR_AutoResolution())
+            { // Start again from full resolution
+               tableSettings.ResetPlayerVR_AutoResolutionScale();
+               tableSettings.ResetPlayerVR_AutoResolutionRate();
+            }
+            tableSettings.SetPlayerVR_AutoResolution(v, false);
+            m_notificationId = m_player->m_liveUI->PushNotification("This change will be applied after restarting the player."s, 3000, m_notificationId);
+         }));
+   }
+   #endif
+
 #if defined(ENABLE_OPENGL) || defined(ENABLE_BGFX)
    // TODO this property is directly persisted. It does not follow the overall UI design: App/Table/Live state => Implement live state (will also enable table override)
    AddItem(std::make_unique<InGameUIItem>( //

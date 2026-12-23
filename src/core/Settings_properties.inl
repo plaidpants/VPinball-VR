@@ -269,6 +269,9 @@ PropBool(PlayerVR, DesktopBackdropBackglass, "Backglass from Desktop Backdrop"s,
 PropFloatDyn(PlayerVR, ControllerCabYOffset, "Cabinet Y Offset"s, "Y offset to apply when using controller view centering"s, -150.f, 50.f, 0.f);
 PropFloatDyn(PlayerVR, ControllerLockbarScale, "Lockbar size ratio"s, "Lockbar size ratio to apply when using controller view centering"s, 0.5f, 2.0f, 1.f);
 PropFloatUnbounded(PlayerVR, ResFactor, "ResFactor"s, ""s, -1.f); // Ratio of the headset maximum resolution, or -1 for the resolution recommended by the headset (1680x1760 per eye on Quest 3S, where 2048x2048 is GPU limited to 45-60 FPS)
+PropBool(PlayerVR, AutoResolution, "Automatic Resolution"s, "Measure the speed of each table while playing, and lower its resolution the next time it is played if it is not smooth.\nOnly used when 'Full Scene Anti Aliasing' is 100%. Switch off then on to start again for this table"s, g_isMobile);
+PropFloat(PlayerVR, AutoResolutionScale, "Automatic Resolution Scale"s, "Resolution scale selected for a table by 'Automatic Resolution'"s, 0.5f, 1.f, 1.f);
+PropFloat(PlayerVR, AutoResolutionRate, "Automatic Resolution Rate"s, "Speed measured before the last change of 'Automatic Resolution'"s, -1.f, 1.f, 0.f);
 PropBool(PlayerVR, LockFeetToGround, "Lock Feet to Ground"s, "Lock cabinet feet to ground. This usually feels more natural (avoid floating cabinet) but may be deactivated for example for playing mini flipper seated at a desk."s, true);
 
 // Physics override profiles

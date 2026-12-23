@@ -1096,6 +1096,10 @@ void VRDevice::RenderFrame(RenderDevice* rd, const std::function<void(RenderTarg
    if (!sessionActive || !frameState.shouldRender)
       rendered = false;
 
+   if (m_autoResolutionEnabled)
+      m_autoResolution.AddFrame(frameState.predictedDisplayTime, frameState.predictedDisplayPeriod,
+         rendered && m_sessionState == XR_SESSION_STATE_FOCUSED && g_pplayer->IsPlaying(false));
+
    if (rendered)
    {
       // Locate the views from the view configuration within the (reference) space at the predicted display time.
@@ -1516,6 +1520,29 @@ void VRDevice::RecenterTable()
 }
 
 #if defined(ENABLE_XR)
+float VRDevice::StartAutoResolution(const Settings& tableSettings)
+{
+   m_autoResolutionEnabled = tableSettings.GetPlayerVR_AutoResolution() && tableSettings.GetPlayer_AAFactor() == 1.f;
+   const float scale = m_autoResolutionEnabled ? tableSettings.GetPlayerVR_AutoResolutionScale() : 1.f;
+   PLOGI << "Automatic resolution: " << (m_autoResolutionEnabled ? "enabled" : "disabled") << ", scale: " << scale;
+   return scale;
+}
+
+void VRDevice::UpdateAutoResolution(Settings& tableSettings) const
+{
+   // The user may have changed the settings while playing
+   if (!m_autoResolutionEnabled || !tableSettings.GetPlayerVR_AutoResolution() || tableSettings.GetPlayer_AAFactor() != 1.f)
+      return;
+   const float rate = m_autoResolution.GetRate();
+   const VRAutoResolution::State current { tableSettings.GetPlayerVR_AutoResolutionScale(), tableSettings.GetPlayerVR_AutoResolutionRate() };
+   const VRAutoResolution::State next = VRAutoResolution::Next(current, rate);
+   PLOGI << "Automatic resolution: measured speed: " << rate << " of the display rate, scale: " << current.m_scale << " -> " << next.m_scale;
+   if (next == current)
+      return;
+   tableSettings.SetPlayerVR_AutoResolutionScale(next.m_scale, true);
+   tableSettings.SetPlayerVR_AutoResolutionRate(next.m_previousRate, true);
+}
+
 bool VRDevice::GetUIMatrices(const bool interactive, const float uiWidth, const float uiHeight, Matrix3D uiToClip[2])
 {
    if (!m_uiHeadValid || uiWidth <= 0.f || uiHeight <= 0.f)

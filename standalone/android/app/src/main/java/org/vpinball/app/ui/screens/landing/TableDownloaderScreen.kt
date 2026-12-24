@@ -10,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -155,6 +156,7 @@ private fun TableCard(entry: ArchiveTableEntry, item: QueuedTable?, waitingPosit
         when {
             isBusy -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer)
             isWaiting -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer)
+            isInstalled -> CardDefaults.cardColors(containerColor = Color(0xFF1E4D2B), contentColor = Color(0xFFD7F5DD)) // Green
             else -> CardDefaults.cardColors()
         }
     Card(modifier = Modifier.padding(4.dp), colors = colors, onClick = { if (!isBusy && (!isInstalled || isWaiting)) TableDownloadQueue.toggle(entry) }) {
@@ -167,7 +169,7 @@ private fun TableCard(entry: ArchiveTableEntry, item: QueuedTable?, waitingPosit
                     item?.state == DownloadState.DOWNLOADING -> "Downloading  $size"
                     item?.state == DownloadState.IMPORTING -> "Adding the table..."
                     isWaiting -> "Waiting (#$waitingPosition), select to remove"
-                    isInstalled -> "Installed"
+                    isInstalled -> "\u2713 Installed"
                     item?.state == DownloadState.FAILED -> "Failed: ${item.message}. Select to try again"
                     else -> "Download  $size"
                 }

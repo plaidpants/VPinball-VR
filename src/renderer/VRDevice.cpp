@@ -1176,7 +1176,7 @@ void VRDevice::RenderFrame(RenderDevice* rd, const std::function<void(RenderTarg
    if (!sessionActive || !frameState.shouldRender)
       rendered = false;
 
-   UpdateAutoResolution(frameState, rendered && m_sessionState == XR_SESSION_STATE_FOCUSED && g_pplayer->IsPlaying(false));
+   UpdateAutoResolution(frameState, rendered && m_sessionState == XR_SESSION_STATE_FOCUSED && g_pplayer->IsPlaying(false) && !g_pplayer->IsLoading());
 
    if (rendered)
    {

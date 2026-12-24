@@ -386,6 +386,36 @@ void LiveUI::RenderUI()
 
    ImGui::PopFont();
 
+   RenderFrameUI(IsOpened() || m_inGameUI.IsVisible());
+}
+
+void LiveUI::RenderLoading(const string &text, const float progress)
+{
+   if (m_rd->GetCurrentPass() == nullptr)
+      return;
+
+   const ImVec2 display = ImGui::GetIO().DisplaySize;
+   const float unit = 13.f * m_uiScale; // Height of a line of text
+   const float value = clamp(progress, 0.f, 1.f);
+
+   ImGui::PushFont(m_baseFont, m_baseFont->LegacySize);
+   ImGui::SetNextWindowPos(ImVec2(0.5f * display.x, 0.5f * display.y), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+   ImGui::SetNextWindowSize(ImVec2(min(26.f * unit, 0.9f * display.x), 0.f));
+   ImGui::Begin("LoadingProgress", nullptr, ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings);
+   ImGui::TextUnformatted(m_player->m_ptable->m_tableName.empty() ? m_player->m_ptable->m_filename.stem().string().c_str() : m_player->m_ptable->m_tableName.c_str());
+   ImGui::Spacing();
+   ImGui::TextUnformatted(text.c_str());
+   ImGui::ProgressBar(value, ImVec2(-FLT_MIN, 1.6f * unit), std::format("{:.0f}%", 100.f * value).c_str());
+   ImGui::End();
+   ImGui::PopFont();
+
+   RenderFrameUI(true);
+}
+
+void LiveUI::RenderFrameUI(const bool isInteractive)
+{
+   const ImGuiIO &io = ImGui::GetIO();
+
    ImGui::EndFrame();
 
    ImGui::Render();
@@ -439,7 +469,7 @@ void LiveUI::RenderUI()
    #if defined(ENABLE_XR) && defined(__ANDROID__)
    // Render the UI as a panel in the real world instead of a fixed image in front of each eye.
    // Limited to Android since it needs the shader with per eye projection, which was not rebuilt for DirectX.
-   if (m_player->m_vrDevice && m_rd->m_nEyes == 2 && m_player->m_vrDevice->GetUIMatrices(IsOpened() || m_inGameUI.IsVisible(), right, bottom, matView))
+   if (m_player->m_vrDevice && m_rd->m_nEyes == 2 && m_player->m_vrDevice->GetUIMatrices(isInteractive, right, bottom, matView))
       stereoOffset = 0.f;
    #endif
    m_rd->m_uiShader->SetMatrix(ShaderUniform::matWorldView, &matView[0], m_rd->m_nEyes);

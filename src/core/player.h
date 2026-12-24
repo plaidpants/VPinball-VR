@@ -95,6 +95,10 @@ private:
    bool m_playing = true; // If the player is actually playing or not
 
    ProgressDialog m_progressDialog;
+public:
+   bool IsLoading() const { return m_isLoading; }
+private:
+   std::atomic<bool> m_isLoading = true; // Until the player is fully initialized
 
 #pragma region Main Loop
 public:
@@ -218,6 +222,7 @@ public:
 private:
    void PrepareFrame();
    void SubmitFrame();
+   void SubmitLoadingFrame(const string& text, const float progress); // Display the loading progress, must own the frame mutex which is released
    void FinishFrame();
 
    static void OnAuxRendererChanged(const unsigned int msgId, void *userData, void *msgData);

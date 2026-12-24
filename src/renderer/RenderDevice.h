@@ -177,6 +177,7 @@ public:
    RenderState& GetActiveRenderState() { return m_current_renderstate; }
 
    void UploadTexture(ITexManCacheable* texture, const bool linearRGB);
+   void UploadTextureAsync(ITexManCacheable* texture, const bool linearRGB); // Upload with the next frame, without waiting for it
    void SetSamplerState(int unit, SamplerFilter filter, SamplerAddressMode clamp_u, SamplerAddressMode clamp_v);
 
    // Default texture (1x1 Black)
@@ -328,6 +329,7 @@ private:
    std::atomic<bool> m_renderDeviceAlive;
    std::thread m_renderThread;
    vector<std::shared_ptr<Sampler>> m_pendingTextureUploads;
+   std::mutex m_pendingTextureUploadsMutex;
    std::unique_ptr<ShaderState> m_uniformState = nullptr;
 
    class tBGFXCallback : public bgfx::CallbackI

@@ -777,8 +777,18 @@ Player::Player(PinTable *const table, const PlayMode playMode)
          Sleep(0);
       }
    };
+   // Display the loading progress in the headset (must own the frame mutex)
+   auto UpdateLoadingScreen = [this, &LockFrameMutex](const string &text)
+   {
+      if (IsVR() && !m_renderer->m_renderDevice->m_framePending)
+      {
+         SubmitLoadingFrame(text, m_progressDialog.GetProgress() / 100.f);
+         LockFrameMutex();
+      }
+   };
    #else
    auto LockFrameMutex = []() { };
+   auto UpdateLoadingScreen = [](const string &) { };
    #endif
 
    {
@@ -808,6 +818,7 @@ Player::Player(PinTable *const table, const PlayMode playMode)
       }
 
       std::mutex mutex;
+      string loadingText = "Loading Textures..."s; // Protected by the mutex, like the progress
       int nLoadPerformed = 0;
       int nLoadInProgress = 0;
       vector<Texture *> failedPreloads;
@@ -910,6 +921,11 @@ Player::Player(PinTable *const table, const PlayMode playMode)
                            // Uploading texture in OpenGL uses the state machine which will be wrong if done concurrently
                            const std::lock_guard<std::mutex> lock2(mutex);
                            #endif
+                           #if defined(ENABLE_BGFX)
+                           if (IsVR()) // Uploaded with the frames displaying the loading progress, instead of waiting 2 frames for each texture
+                              m_renderer->m_renderDevice->UploadTextureAsync(image, linearRGB);
+                           else
+                           #endif
                            m_renderer->m_renderDevice->UploadTexture(image, linearRGB);
                            uploaded = true;
                            break;
@@ -946,6 +962,7 @@ Player::Player(PinTable *const table, const PlayMode playMode)
                if (nAstcCompressed > 0)
                   progressText = "Compressing Textures (first time only)..."s;
                #endif
+               loadingText = progressText;
                m_progressDialog.SetProgress(progressText, progressPos + progressTextureLength * static_cast<float>(nLoadPerformed) / (static_cast<float>(m_ptable->m_vimage.size()) - 1.f));
             }
          }
@@ -965,7 +982,15 @@ Player::Player(PinTable *const table, const PlayMode playMode)
       while (pool.has_work_in_flight())
       {
          ProcessOSMessages();
-         Sleep(0);
+         #ifdef ENABLE_BGFX
+         if (IsVR() && !m_renderer->m_renderDevice->m_framePending && m_renderer->m_renderDevice->m_frameMutex.try_lock())
+         {
+            // The texture manager is also used by the loading threads, which own this mutex when doing so
+            const std::lock_guard<std::mutex> lock(mutex);
+            SubmitLoadingFrame(loadingText, m_progressDialog.GetProgress() / 100.f);
+         }
+         #endif
+         Sleep(IsVR() ? 1 : 0); // Leave the processor to the loading threads
       }
       pool.wait_until_empty();
       pool.wait_until_nothing_in_flight();
@@ -986,6 +1011,7 @@ Player::Player(PinTable *const table, const PlayMode playMode)
 
    PLOGI << "Initializing renderer"; // For profiling
    m_progressDialog.SetProgress("Initializing Visuals..."s);
+   UpdateLoadingScreen("Initializing Visuals..."s);
 
    // Setup rendering and timers
    RenderState state;
@@ -1010,6 +1036,7 @@ Player::Player(PinTable *const table, const PlayMode playMode)
    {
       PLOGI << "Starting script"; // For profiling
       m_progressDialog.SetProgress("Starting Game Scripts..."s, m_progressDialog.GetProgress() + progressVisualLength);
+      UpdateLoadingScreen("Starting Game Scripts..."s);
 
       // Setup script interpreter and run the main script
       CComObject<ScriptInterpreter>::CreateInstance(&m_scriptInterpreter);
@@ -1122,6 +1149,8 @@ Player::Player(PinTable *const table, const PlayMode playMode)
    }
 
    m_physics->StartPhysics();
+
+   m_isLoading = false;
 
    PLOGI << "Startup done"; // For profiling
 
@@ -2512,6 +2541,21 @@ void Player::PrepareFrame()
 
    #ifdef MSVC_CONCURRENCY_VIEWER
    delete tagSpan;
+   #endif
+}
+
+void Player::SubmitLoadingFrame(const string &text, const float progress)
+{
+   #ifdef ENABLE_BGFX
+      RenderDevice *const rd = m_renderer->m_renderDevice;
+      if (RenderTarget *const output = rd->GetOutputBackBuffer(); output && m_liveUI)
+      {
+         rd->SetRenderTarget("Loading"s, output, false);
+         rd->ResetRenderState();
+         rd->Clear(clearType::TARGET, 0x00000000);
+         m_liveUI->RenderLoading(text, progress);
+      }
+      SubmitFrame();
    #endif
 }
 

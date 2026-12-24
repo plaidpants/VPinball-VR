@@ -2310,16 +2310,19 @@ void RenderDevice::ResetActiveView()
 void RenderDevice::SubmitAndFlipFrame(bool present)
 {
    // Process pending texture upload/mipmap generation before flipping the frame
-   for (auto it = m_pendingTextureUploads.cbegin(); it != m_pendingTextureUploads.cend();)
    {
-      (*it)->GetCoreTexture(true);
-      if (!(*it)->IsUploadPending())
+      const std::lock_guard lock(m_pendingTextureUploadsMutex);
+      for (auto it = m_pendingTextureUploads.cbegin(); it != m_pendingTextureUploads.cend();)
       {
-         it = m_pendingTextureUploads.erase(it);
-      }
-      else
-      {
-         ++it;
+         (*it)->GetCoreTexture(true);
+         if (!(*it)->IsUploadPending())
+         {
+            it = m_pendingTextureUploads.erase(it);
+         }
+         else
+         {
+            ++it;
+         }
       }
    }
    const uint32_t frameIdx = bgfx::frame(present ? BGFX_FRAME_NONE : BGFX_FRAME_FLUSH);
@@ -2480,9 +2483,21 @@ void RenderDevice::UploadTexture(ITexManCacheable* texture, const bool linearRGB
    #if defined(ENABLE_BGFX)
    // BGFX dispatch operations to the render thread, so the texture manager does not actually loads data to the GPU nor perform mipmap generation
    std::lock_guard lock(m_frameMutex);
-   m_pendingTextureUploads.push_back(sampler);
+   {
+      const std::lock_guard uploadLock(m_pendingTextureUploadsMutex);
+      m_pendingTextureUploads.push_back(sampler);
+   }
    SubmitRenderFrame(); // Submit texture upload to render thread
    SubmitRenderFrame(); // Block until render thread has processed the pending texture uploads and mipmap generations
+   #endif
+}
+
+void RenderDevice::UploadTextureAsync(ITexManCacheable* texture, const bool linearRGB)
+{
+   std::shared_ptr<Sampler> sampler = m_texMan.LoadTexture(texture, linearRGB);
+   #if defined(ENABLE_BGFX)
+   const std::lock_guard lock(m_pendingTextureUploadsMutex);
+   m_pendingTextureUploads.push_back(sampler);
    #endif
 }
 

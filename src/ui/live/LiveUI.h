@@ -23,6 +23,7 @@ public:
 
    void Render3D(); // Called to contribute to 3D Scene
    void RenderUI(); // Called to render UI overlay
+   void RenderLoading(const string& text, const float progress); // Only display the loading progress (0..1)
 
    bool IsOpened() const { return IsEditorUIOpened() || IsInGameUIOpened(); }
    void HideUI();
@@ -63,6 +64,7 @@ public:
    void HandleSDLEvent(SDL_Event &e) const;
 
 private:
+   void RenderFrameUI(const bool isInteractive); // Render the content of the current ImGui frame, then start a new one
    void SetupImGuiStyle(const bool isEditor) const;
    
    void NewFrame();

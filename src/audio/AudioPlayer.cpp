@@ -217,7 +217,7 @@ namespace VPX
 {
 
 // Music and speech, slightly above the mechanical sounds
-static constexpr LoudnessLeveler::Config backglassLevel { -20.f, -14.f, 20.f };
+static constexpr LoudnessLeveler::Config backglassLevel { -18.5f, -14.f, 32.f }; // Some ROMs are 25dB under the other ones
 static constexpr LoudnessLeveler::Config playfieldLevel { -25.f, -14.f, 16.f };
 
 AudioPlayer::AudioPlayer(const string& backglassDevice, const string& playfieldDevice, SoundConfigTypes playfieldSoundMode)

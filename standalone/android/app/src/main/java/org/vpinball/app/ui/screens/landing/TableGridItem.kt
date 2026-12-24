@@ -1,5 +1,6 @@
 package org.vpinball.app.ui.screens.landing
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,16 +23,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import dev.chrisbanes.haze.HazeDefaults
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.haze
-import dev.chrisbanes.haze.hazeChild
 import org.vpinball.app.Table
 
 @Composable
@@ -48,9 +42,7 @@ fun TableGridItem(
     val focusManager = LocalFocusManager.current
 
     val contextMenuExpanded = remember { mutableStateOf(false) }
-    var globalTouchOffset by remember { mutableStateOf(Offset.Zero) }
-
-    val hazeState = remember { HazeState() }
+    var touchOffset by remember { mutableStateOf(Offset.Zero) }
 
     Box {
         Box(
@@ -59,30 +51,23 @@ fun TableGridItem(
                     .aspectRatio(2f / 3f)
                     .clip(RoundedCornerShape(8.dp))
                     .padding(all = 4.dp)
-                    .pointerInput(Unit) {
+                    .pointerInput(table) {
                         detectTapGestures(
                             onTap = { onPlay(table) },
                             onLongPress = { offset ->
                                 focusManager.clearFocus()
-                                globalTouchOffset = offset
+                                touchOffset = offset
                                 contextMenuExpanded.value = true
                             },
                         )
                     }
-                    .onGloballyPositioned { layoutCoordinates: LayoutCoordinates ->
-                        globalTouchOffset = layoutCoordinates.localToRoot(globalTouchOffset)
-                    }
         ) {
-            Column(modifier = Modifier.haze(state = hazeState)) { TableImageView(table = table) }
+            TableImageView(table = table)
 
             Box(
                 modifier =
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(RoundedCornerShape(6.dp)).hazeChild(state = hazeState) {
-                        backgroundColor = Color.Black
-                        tints = listOf(HazeTint(Color.White.copy(alpha = 0.1f)))
-                        blurRadius = 40.dp
-                        noiseFactor = HazeDefaults.noiseFactor
-                    }
+                    // Not a blurred background: a live blur for each table is too heavy for a headset, and made scrolling stutter
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(Color(0xD9181818))
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 5.dp),
@@ -94,16 +79,18 @@ fun TableGridItem(
             }
         }
 
-        TableContextMenu(
-            table = table,
-            expanded = contextMenuExpanded,
-            onRename = { onRename(table) },
-            onTableImage = { onTableImage(table) },
-            onViewScript = { onViewScript(table) },
-            onShare = { onShare(table) },
-            onReset = { onReset(table) },
-            onDelete = { onDelete(table) },
-            offsetProvider = { globalTouchOffset },
-        )
+        if (contextMenuExpanded.value) {
+            TableContextMenu(
+                table = table,
+                expanded = contextMenuExpanded,
+                onRename = { onRename(table) },
+                onTableImage = { onTableImage(table) },
+                onViewScript = { onViewScript(table) },
+                onShare = { onShare(table) },
+                onReset = { onReset(table) },
+                onDelete = { onDelete(table) },
+                offsetProvider = { touchOffset },
+            )
+        }
     }
 }

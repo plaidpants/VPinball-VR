@@ -152,6 +152,7 @@ struct Shell
 
    bool hasCylinder = false; // XR_KHR_composition_layer_cylinder, else a flat quad
    bool hasPicoControllers = false; // XR_BD_controller_interaction
+   bool hasRefreshRate = false; // XR_FB_display_refresh_rate
    bool hasPassthrough = false; // XR_FB_passthrough: mixed reality background
    XrPassthroughFB passthrough = XR_NULL_HANDLE;
    XrPassthroughLayerFB passthroughLayer = XR_NULL_HANDLE;
@@ -238,6 +239,8 @@ struct Shell
       if (hasPicoControllers) enabled.push_back(XR_BD_CONTROLLER_INTERACTION_EXTENSION_NAME);
       hasPassthrough = hasExtension(XR_FB_PASSTHROUGH_EXTENSION_NAME);
       if (hasPassthrough) enabled.push_back(XR_FB_PASSTHROUGH_EXTENSION_NAME);
+      hasRefreshRate = hasExtension(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
+      if (hasRefreshRate) enabled.push_back(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
 
       XrInstanceCreateInfoAndroidKHR android {XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR};
       android.applicationVM = g_vm;
@@ -530,7 +533,15 @@ struct Shell
             {
                XrSessionBeginInfo bi {XR_TYPE_SESSION_BEGIN_INFO};
                bi.primaryViewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
-               if (XR_SUCCEEDED(xrBeginSession(session, &bi))) running = true;
+               if (XR_SUCCEEDED(xrBeginSession(session, &bi)))
+               {
+                  running = true;
+                  // Same rate as the display of the menu (see VrShell.kt), for an even scrolling
+                  PFN_xrRequestDisplayRefreshRateFB requestRate = nullptr;
+                  if (hasRefreshRate && XR_SUCCEEDED(xrGetInstanceProcAddr(instance, "xrRequestDisplayRefreshRateFB", (PFN_xrVoidFunction*)&requestRate)) && requestRate
+                     && XR_FAILED(requestRate(session, 90.f)))
+                     LOGI("90 Hz is not available for the menu");
+               }
             }
             else if (state == XR_SESSION_STATE_STOPPING)
             {

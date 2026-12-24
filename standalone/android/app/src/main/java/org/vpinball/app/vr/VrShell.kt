@@ -7,6 +7,8 @@ import android.content.ContextWrapper
 import android.graphics.SurfaceTexture
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.hardware.display.VirtualDisplayConfig
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -33,6 +35,7 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.abs
 
 /**
  * Shows the app UI on a curved screen in an empty, black VR space (Meta Quest and PICO).
@@ -180,8 +183,36 @@ object VrShell {
 
     @JvmStatic
     fun onPointer(g: Int, hand: Int, valid: Boolean, u: Float, v: Float, isPressed: Boolean, scroll: Float) {
-        main.post { if (g == gen && started) handlePointer(valid, u * WIDTH, v * HEIGHT, isPressed, scroll) }
+        // Speed in scroll units per second, slower near the center for precise moves
+        val now = SystemClock.uptimeMillis()
+        val elapsed = (now - lastPointerTime).coerceIn(0L, 50L) / 1000f
+        lastPointerTime = now
+        val delta = scroll * (0.35f + 0.65f * abs(scroll)) * SCROLL_SPEED * elapsed
+        synchronized(pointerLock) {
+            // Moves which were not handled yet are merged: when the UI is late, handling each of them would only delay it more
+            val waiting = pendingPointer
+            if (waiting != null && waiting.gen == g && waiting.valid == valid && waiting.pressed == isPressed) {
+                waiting.u = u
+                waiting.v = v
+                waiting.scroll += delta
+                return
+            }
+            val event = PointerState(g, valid, u, v, isPressed, delta)
+            pendingPointer = event
+            main.post {
+                synchronized(pointerLock) { if (pendingPointer === event) pendingPointer = null }
+                if (event.gen == gen && started) handlePointer(event.valid, event.u * WIDTH, event.v * HEIGHT, event.pressed, event.scroll)
+            }
+        }
     }
+
+    private class PointerState(val gen: Int, val valid: Boolean, var u: Float, var v: Float, val pressed: Boolean, var scroll: Float)
+
+    private const val SCROLL_SPEED = 28f
+    private const val REFRESH_RATE = 90f // Same as requested by the native side for the headset
+    private val pointerLock = Any()
+    private var pendingPointer: PointerState? = null
+    private var lastPointerTime = 0L // Native thread only
 
     /** Left stick click switched between mixed reality and the black VR space; remember it for next time. */
     @JvmStatic
@@ -206,18 +237,21 @@ object VrShell {
             return
         }
         val dm = act.getSystemService(DisplayManager::class.java)
-        val display =
-            dm.createVirtualDisplay(
-                "VPX-Menu",
-                WIDTH,
-                HEIGHT,
-                DPI,
-                surface,
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY,
-            )
+        val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
+        // Virtual displays are updated 60 times per second by default, which stutters when shown at the higher rate of a headset
+        val fast =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+                runCatching {
+                        val config = VirtualDisplayConfig.Builder("VPX-Menu", WIDTH, HEIGHT, DPI).setSurface(surface).setFlags(flags).setRequestedRefreshRate(REFRESH_RATE)
+                        dm.createVirtualDisplay(config.build())
+                    }
+                    .onFailure { Log.w(TAG, "Menu display at $REFRESH_RATE Hz not available: ${it.message}") }
+                    .getOrNull()
+            else null
+        val display = fast ?: dm.createVirtualDisplay("VPX-Menu", WIDTH, HEIGHT, DPI, surface, flags)
         virtualDisplay = display
         presentation = MenuPresentation(act, display.display).also { it.show() }
-        Log.i(TAG, "Menu shown on virtual display ${display.display.displayId}")
+        Log.i(TAG, "Menu shown on virtual display ${display.display.displayId} at ${display.display.refreshRate} Hz")
     }
 
     // ---- Input ----
@@ -325,7 +359,7 @@ object VrShell {
             hoverTarget = target
         }
         dispatchMouse(target, MotionEvent.ACTION_HOVER_MOVE, x, y)
-        if (scroll != 0f) dispatchMouse(target, MotionEvent.ACTION_SCROLL, x, y, scroll * 0.25f)
+        if (scroll != 0f) dispatchMouse(target, MotionEvent.ACTION_SCROLL, x, y, scroll)
     }
 
     private fun endTouch() {

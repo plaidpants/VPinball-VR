@@ -1443,6 +1443,7 @@ Player::~Player()
    }
 
    m_tableVRDisplays.clear();
+   m_tableVRSegments.clear();
    m_vrBackbox = VRBackbox();
    for (Primitive *const cabinetPart : m_implicitVRCabinetParts)
       if (FindIndexOf(m_ptable->GetParts(), (IEditable *)cabinetPart) != -1)
@@ -2540,7 +2541,17 @@ void Player::PrepareFrame()
    // The legacy DMD renderer does not apply the profile dot tint but the flasher color (defined by the table author for its own DMDs),
    // so for the standard VR DMD, use the tint of its profile as the flasher color (the other renderers apply the profile tint to a white flasher)
    // The standard VR displays are only shown while none of the table own 3D displays is visible (they may be hidden by the script, for example with the VR room disabled)
-   const bool tableDisplayVisible = std::ranges::any_of(m_tableVRDisplays, [](const Flasher *display) { return display->m_d.m_isVisible; });
+   if (!m_tableVRSegmentsUsed && !m_tableVRSegments.empty())
+   {
+      const auto nVisible = std::ranges::count_if(m_tableVRSegments, [](const IEditable *part)
+         { return part->GetItemType() == ItemTypeEnum::eItemFlasher ? static_cast<const Flasher *>(part)->m_d.m_isVisible : static_cast<const Primitive *>(part)->m_d.m_visible; });
+      m_tableVRSegmentsUsed = nVisible >= 4;
+      if (m_tableVRSegmentsUsed)
+      {
+         PLOGI << "The table shows its own segment displays, hiding the standard one";
+      }
+   }
+   const bool tableDisplayVisible = m_tableVRSegmentsUsed || std::ranges::any_of(m_tableVRDisplays, [](const Flasher *display) { return display->m_d.m_isVisible; });
    if (m_implicitVRDMD)
    {
       const int profile = clamp(m_implicitVRDMD->m_d.m_renderStyle, 0, 6);
@@ -3019,6 +3030,39 @@ void Player::IdentifyVRBackglassArtwork()
          continue;
       backboxFlashers.push_back({ flasher, (maxX - minX) * (maxZ - minZ), minZ });
    }
+   // Tables may draw segment displays with one small part for each segment: a display has at least 6 digits of 7 segments
+   {
+      const float segmentSize = 0.05f * tableWidth;
+      vector<const IEditable *> segments;
+      for (const auto &[flasher, area, bottom] : backboxFlashers)
+         if (area < 0.25f * segmentSize * segmentSize)
+            segments.push_back(flasher);
+      vector<Vertex3Ds> bounds;
+      for (IEditable *const part : m_ptable->GetParts())
+      {
+         if (part->m_desktopBackdrop || part->GetItemType() != ItemTypeEnum::eItemPrimitive)
+            continue;
+         bounds.clear();
+         part->GetBoundingVertices(bounds, nullptr);
+         if (bounds.empty())
+            continue;
+         Vertex3Ds lo(FLT_MAX, FLT_MAX, FLT_MAX), hi(-FLT_MAX, -FLT_MAX, -FLT_MAX);
+         for (const Vertex3Ds &v : bounds)
+         {
+            lo = Vertex3Ds(min(lo.x, v.x), min(lo.y, v.y), min(lo.z, v.z));
+            hi = Vertex3Ds(max(hi.x, v.x), max(hi.y, v.y), max(hi.z, v.z));
+         }
+         if (lo.z >= m_vrDisplayBase && hi.z <= maxHeight && hi.y <= backboxArea && hi.x - lo.x < segmentSize && hi.z - lo.z < segmentSize
+            && lo.x > m_ptable->m_left - 0.6f * tableWidth && hi.x < m_ptable->m_right + 0.6f * tableWidth)
+            segments.push_back(part);
+      }
+      if (segments.size() >= 42)
+      {
+         m_tableVRSegments = std::move(segments);
+         PLOGI << "The table has " << m_tableVRSegments.size() << " small parts in its backbox, which seem to be segment displays";
+      }
+   }
+
    // The artwork is the largest of them, the others being the lamps lighting it. A table usually has a few variants of it (lit, dark,
    // flashing,...) switched by its script, so take all the ones of that size, and only for a backglass sized artwork
    const auto largest = std::ranges::max_element(backboxFlashers, {}, [](const BackboxFlasher &entry) { return entry.area; });

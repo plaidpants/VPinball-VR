@@ -236,7 +236,7 @@ fun LandingScreen(
     }
 
     Scaffold(
-        modifier = modifier.fillMaxSize().haze(state = hazeState),
+        modifier = modifier.fillMaxSize().then(if (showProgress || isFetchingTables) Modifier.haze(state = hazeState) else Modifier), // Costly, so only when needed
         containerColor = Color.LightBlack,
         topBar = {
             if (!isSearching) {

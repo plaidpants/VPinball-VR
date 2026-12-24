@@ -19,9 +19,13 @@ import org.vpinball.app.jni.VPinballPath
 import org.vpinball.app.ui.screens.landing.LandingScreenViewModel
 
 private const val MAX_IMAGE_QUALITY = 80
-private const val IMAGE_CACHE_SIZE = 64
+private const val THUMBNAIL_CACHE_SIZE = 48 * 1024 * 1024 // Bytes
+private const val THUMBNAIL_WIDTH = 320 // Pixels, close to the size of a table in the lists
 
-private val tableImageCache = LruCache<String, ImageBitmap>(IMAGE_CACHE_SIZE)
+private val thumbnailCache =
+    object : LruCache<String, ImageBitmap>(THUMBNAIL_CACHE_SIZE) {
+        override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
+    }
 
 val Table.baseFilename: String
     get() = fileName.substringBeforeLast('.', fileName)
@@ -32,33 +36,37 @@ fun Table.resetIni() {
     CoroutineScope(Dispatchers.Main).launch { LandingScreenViewModel.triggerUpdateTable(this@resetIni) }
 }
 
-fun Table.loadImage(): ImageBitmap? {
-    if (image.isEmpty()) return null
+private val Table.imageCacheKey: String
+    get() = "${uuid}_${image}_$modifiedAt"
 
-    val cacheKey = "${uuid}_${modifiedAt}"
-    tableImageCache.get(cacheKey)?.let {
+fun Table.cachedThumbnail(): ImageBitmap? = if (image.isEmpty()) null else thumbnailCache.get(imageCacheKey)
+
+/** The image of the table for the lists. Pictures are screenshots, many times larger than their size in a list. */
+fun Table.loadThumbnail(): ImageBitmap? {
+    if (image.isEmpty()) return null
+    cachedThumbnail()?.let {
         return it
     }
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    decodeImage(bounds)
+    var sampling = 1
+    while (bounds.outWidth / (2 * sampling) >= THUMBNAIL_WIDTH) sampling *= 2
+    val bitmap = decodeImage(BitmapFactory.Options().apply { inSampleSize = sampling })?.asImageBitmap() ?: return null
+    bitmap.prepareToDraw() // Uploaded in advance, to not delay the frame showing it first
+    thumbnailCache.put(imageCacheKey, bitmap)
+    return bitmap
+}
 
+fun Table.loadImage(): ImageBitmap? = if (image.isEmpty()) null else decodeImage(null)?.asImageBitmap()
+
+private fun Table.decodeImage(options: BitmapFactory.Options?): Bitmap? =
     try {
-        val bitmap =
-            if (SAFFileSystem.isUsingSAF()) {
-                val inputStream = SAFFileSystem.openInputStream(image) ?: return null
-                inputStream.use { stream -> BitmapFactory.decodeStream(stream)?.asImageBitmap() }
-            } else {
-                BitmapFactory.decodeFile(imagePath)?.asImageBitmap()
-            }
-
-        if (bitmap != null) {
-            tableImageCache.put(cacheKey, bitmap)
-        }
-
-        return bitmap
+        if (SAFFileSystem.isUsingSAF()) SAFFileSystem.openInputStream(image)?.use { BitmapFactory.decodeStream(it, null, options) }
+        else BitmapFactory.decodeFile(imagePath, options)
     } catch (e: Exception) {
         VPinballManager.log(VPinballLogLevel.ERROR, "Failed to load image: ${e.message}")
-        return null
+        null
     }
-}
 
 suspend fun Table.updateImage(bitmap: Bitmap) {
     val cacheDir = VPinballManager.getCacheDir()

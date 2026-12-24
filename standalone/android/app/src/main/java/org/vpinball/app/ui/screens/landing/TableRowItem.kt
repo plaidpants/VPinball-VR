@@ -22,8 +22,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -43,7 +41,7 @@ fun TableRowItem(
     val focusManager = LocalFocusManager.current
 
     val contextMenuExpanded = remember { mutableStateOf(false) }
-    var globalTouchOffset by remember { mutableStateOf(Offset.Zero) }
+    var touchOffset by remember { mutableStateOf(Offset.Zero) }
 
     val rowHeight = 120.dp
 
@@ -52,18 +50,15 @@ fun TableRowItem(
             modifier =
                 Modifier.fillMaxWidth()
                     .padding(8.dp)
-                    .pointerInput(Unit) {
+                    .pointerInput(table) {
                         detectTapGestures(
                             onTap = { onPlay(table) },
                             onLongPress = { offset ->
                                 focusManager.clearFocus()
-                                globalTouchOffset = offset
+                                touchOffset = offset
                                 contextMenuExpanded.value = true
                             },
                         )
-                    }
-                    .onGloballyPositioned { layoutCoordinates: LayoutCoordinates ->
-                        globalTouchOffset = layoutCoordinates.localToRoot(globalTouchOffset)
                     },
             horizontalArrangement = Arrangement.spacedBy(15.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -82,16 +77,18 @@ fun TableRowItem(
             }
         }
 
-        TableContextMenu(
-            table = table,
-            expanded = contextMenuExpanded,
-            onRename = { onRename(table) },
-            onTableImage = { onTableImage(table) },
-            onViewScript = { onViewScript(table) },
-            onShare = { onShare(table) },
-            onReset = { onReset(table) },
-            onDelete = { onDelete(table) },
-            offsetProvider = { globalTouchOffset },
-        )
+        if (contextMenuExpanded.value) {
+            TableContextMenu(
+                table = table,
+                expanded = contextMenuExpanded,
+                onRename = { onRename(table) },
+                onTableImage = { onTableImage(table) },
+                onViewScript = { onViewScript(table) },
+                onShare = { onShare(table) },
+                onReset = { onReset(table) },
+                onDelete = { onDelete(table) },
+                offsetProvider = { touchOffset },
+            )
+        }
     }
 }

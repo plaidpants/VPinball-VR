@@ -295,10 +295,24 @@ public:
    bgfx::ViewId m_activeViewId = 0;
 
    // Performance details, logged from time to time on standalone headsets (render thread, except for the request flag)
+   // Used when the headset enlarges the image by itself: only a part of the output is rendered (defined together with the frame content by the logic thread)
+   struct OutputArea
+   {
+      const RenderTarget* target = nullptr;
+      int width = 0, height = 0;
+   } m_outputArea;
+
+   // Parts skipped since they do not contribute to the image: current and last frame
+   struct SkippedParts
+   {
+      unsigned int outOfView = 0;
+      unsigned int faint = 0;
+   } m_skippedParts, m_frameSkippedParts;
+
    std::atomic<bool> m_logPerformanceDetails = false; // Request logging batch statistics and GPU time per pass
    void StartPassProfiling();
    void UpdatePassProfiling();
-   void SetProfiledPass(const string& name) { if (m_passProfilingFrames > 0) m_profiledPasses[m_activeViewId] = name; }
+   void OnPassStarted(const string& name, const RenderTarget* rt);
    uint16_t m_activeViewClearFlags = BGFX_CLEAR_NONE; // Accumulated clear flags of the active view (BGFX applies a single clear per view, using the last defined state)
    uint32_t m_activeViewClearColor = 0;
    uint64_t m_bgfxState = 0;

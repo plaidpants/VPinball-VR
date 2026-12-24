@@ -2550,6 +2550,7 @@ void Player::SubmitLoadingFrame(const string &text, const float progress)
       RenderDevice *const rd = m_renderer->m_renderDevice;
       if (RenderTarget *const output = rd->GetOutputBackBuffer(); output && m_liveUI)
       {
+         rd->m_outputArea = {};
          rd->SetRenderTarget("Loading"s, output, false);
          rd->ResetRenderState();
          rd->Clear(clearType::TARGET, 0x00000000);

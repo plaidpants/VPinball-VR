@@ -67,9 +67,12 @@ public:
    void SetRenderResolution(const int prevWidth, const int prevHeight, const int width, const int height); // Select the render targets matching the main one, keeping the others to allow switching back
 
    static const string PLAYFIELD_REFLECTION_RENDERPROBE_NAME;
+   static std::atomic<bool> m_halfResolutionReflections; // Live switch, only used for VR
 
 private:
+   int GetDownscale() const;
    int GetRoughnessDownscale(const int roughness) const;
+   void SelectTargets(const int prevWidth, const int prevHeight, const int prevDownscale, const int width, const int height, const int downscale);
    void ApplyRoughness(RenderTarget* probe, const int roughness);
 
    void RenderScreenSpaceTransparency();
@@ -100,11 +103,13 @@ private:
    struct ResolutionTargets
    {
       int m_width, m_height; // Size of the main render target
+      int m_downscale;
       RenderTarget* m_blurRT;
       RenderTarget* m_prerenderRT;
       RenderTarget* m_dynamicRT;
    };
    vector<ResolutionTargets> m_unusedTargets;
+   int m_targetDownscale = 1; // Downscale of the current render targets
    RenderPass* m_finalPass = nullptr; // Pass after roughness has been applied
    RenderPass* m_copyPass = nullptr; // Pass that performs the screen space copy
 };

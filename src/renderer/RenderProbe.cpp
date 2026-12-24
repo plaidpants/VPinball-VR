@@ -84,10 +84,17 @@ void RenderProbe::RenderRelease()
 
 void RenderProbe::SetRenderResolution(const int prevWidth, const int prevHeight, const int width, const int height)
 {
+   const int downscale = GetDownscale();
+   SelectTargets(prevWidth, prevHeight, m_targetDownscale, width, height, downscale);
+   m_targetDownscale = downscale;
+}
+
+void RenderProbe::SelectTargets(const int prevWidth, const int prevHeight, const int prevDownscale, const int width, const int height, const int downscale)
+{
    if (m_blurRT || m_prerenderRT || m_dynamicRT)
-      m_unusedTargets.push_back({ prevWidth, prevHeight, m_blurRT, m_prerenderRT, m_dynamicRT });
+      m_unusedTargets.push_back({ prevWidth, prevHeight, prevDownscale, m_blurRT, m_prerenderRT, m_dynamicRT });
    m_blurRT = m_prerenderRT = m_dynamicRT = nullptr; // Lazily created if there is none for this resolution
-   const auto it = std::ranges::find_if(m_unusedTargets, [width, height](const ResolutionTargets& targets) { return targets.m_width == width && targets.m_height == height; });
+   const auto it = std::ranges::find_if(m_unusedTargets, [width, height, downscale](const ResolutionTargets& targets) { return targets.m_width == width && targets.m_height == height && targets.m_downscale == downscale; });
    if (it != m_unusedTargets.end())
    {
       m_blurRT = it->m_blurRT;
@@ -204,6 +211,16 @@ void RenderProbe::ApplyAreaOfInterest(RenderPass* pass)
 //////////////////////////////////////////////////////////////////////////////////////////////////
 // Roughness implementation, using downscaling and bluring
 
+std::atomic<bool> RenderProbe::m_halfResolutionReflections = false;
+
+int RenderProbe::GetDownscale() const
+{
+   // Sharp reflections are drawn over the playfield texture, so a lower resolution is hardly visible. Rough ones are blurred with a kernel which depends on the resolution, so leave them as is
+   if (m_type == PLANE_REFLECTION && m_roughness == 0 && m_halfResolutionReflections && m_renderer->m_stereo3D == STEREO_VR)
+      return 2;
+   return GetRoughnessDownscale(m_roughness);
+}
+
 int RenderProbe::GetRoughnessDownscale(const int roughness) const
 {
    if (m_type == SCREEN_SPACE_TRANSPARENCY)
@@ -307,7 +324,7 @@ void RenderProbe::PreRenderStaticReflectionProbe()
    {
       int w, h;
       m_renderer->GetRenderSizeAA(w, h);
-      const int downscale = GetRoughnessDownscale(m_roughness);
+      const int downscale = m_targetDownscale = GetDownscale();
       w /= downscale;
       h /= downscale;
       m_prerenderRT = new RenderTarget(m_renderer->m_renderDevice, m_renderer->IsStereo() ? SurfaceType::RT_STEREO : SurfaceType::RT_DEFAULT, m_name + ".Stat", w, h,
@@ -397,11 +414,16 @@ void RenderProbe::RenderReflectionProbe(const unsigned int renderMask)
 
    m_rendering = true;
    RenderPass* const previousRT = m_renderer->m_renderDevice->GetCurrentPass();
+   if (const int downscale = GetDownscale(); downscale != m_targetDownscale)
+   {
+      const RenderTarget* const mainRT = m_renderer->GetBackBufferTexture();
+      SetRenderResolution(mainRT->GetWidth(), mainRT->GetHeight(), mainRT->GetWidth(), mainRT->GetHeight());
+   }
    if (m_dynamicRT == nullptr)
    {
       int w, h;
       m_renderer->GetRenderSizeAA(w, h);
-      const int downscale = GetRoughnessDownscale(m_roughness);
+      const int downscale = m_targetDownscale;
       w /= downscale;
       h /= downscale;
       m_dynamicRT = new RenderTarget(m_renderer->m_renderDevice, m_renderer->IsStereo() ? SurfaceType::RT_STEREO : SurfaceType::RT_DEFAULT, m_name + ".Dyn", w, h,

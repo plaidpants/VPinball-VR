@@ -849,6 +849,7 @@ void Primitive::RenderSetup(Renderer *renderer)
    // Normal mode
    m_lightmap = m_ptable->GetLight(m_d.m_szLightmap);
 
+   m_mesh.m_validBounds = false; // The mesh may have been modified since last use
    m_currentFrame = -1.f;
 
    if (m_mesh.NumVertices() > 0 && !m_mesh.m_indices.empty())
@@ -876,6 +877,33 @@ void Primitive::RenderRelease()
    m_meshEdgeBuffer = nullptr;
    m_lightmap = nullptr;
    m_renderer = nullptr;
+}
+
+// Check if the bounding box is fully outside of the same side of the view, for every eye (using the current model/view/projection matrices)
+bool Primitive::IsOutOfView()
+{
+   m_mesh.UpdateBounds();
+   if (m_mesh.m_minAABound.x > m_mesh.m_maxAABound.x)
+      return false;
+   for (int eye = 0; eye < m_renderer->m_renderDevice->m_nEyes; eye++)
+   {
+      const Matrix3D& mvp = m_renderer->GetMVP().GetModelViewProj(eye);
+      unsigned int outside = 0x1F;
+      for (int i = 0; i < 8 && outside; i++)
+      {
+         const float x = (i & 1) ? m_mesh.m_minAABound.x : m_mesh.m_maxAABound.x;
+         const float y = (i & 2) ? m_mesh.m_minAABound.y : m_mesh.m_maxAABound.y;
+         const float z = (i & 4) ? m_mesh.m_minAABound.z : m_mesh.m_maxAABound.z;
+         const float xp = mvp._11 * x + mvp._21 * y + mvp._31 * z + mvp._41;
+         const float yp = mvp._12 * x + mvp._22 * y + mvp._32 * z + mvp._42;
+         const float wp = mvp._14 * x + mvp._24 * y + mvp._34 * z + mvp._44;
+         // Homogeneous half spaces, so also valid for points behind the viewer
+         outside &= (xp < -wp ? 0x01 : 0) | (xp > wp ? 0x02 : 0) | (yp < -wp ? 0x04 : 0) | (yp > wp ? 0x08 : 0) | (wp <= 0.f ? 0x10 : 0);
+      }
+      if (outside == 0)
+         return false;
+   }
+   return true;
 }
 
 void Primitive::Render(const unsigned int renderMask)
@@ -937,6 +965,20 @@ void Primitive::Render(const unsigned int renderMask)
    if (!isUIPass && m_d.m_addBlend && (m_d.m_color == 0 || alpha == 0.f))
       return;
 
+   #if defined(ENABLE_BGFX)
+   // On standalone headsets, also skip lightmaps of lights which are almost off (fading never fully reaches 0), when adding less than what the display can show
+   if (g_isMobile && !isUIPass && m_d.m_addBlend)
+   {
+      const vec4 color = convertColor(m_d.m_color, alpha * (float)(1.0 / 100.0));
+      const Texture* const lightmapImg = m_ptable->GetImage(m_d.m_szImage);
+      if (fabsf(color.w) * max(color.x, max(color.y, color.z)) < 0.0002f && (lightmapImg == nullptr || !lightmapImg->IsHDR()))
+      {
+         m_renderer->m_renderDevice->m_skippedParts.faint++;
+         return;
+      }
+   }
+   #endif
+
    if (m_groupdRendering)
       m_fullMatrix.SetIdentity();
    else
@@ -951,6 +993,16 @@ void Primitive::Render(const unsigned int renderMask)
 
    // set transform
    m_renderer->UpdateBasicShaderMatrix(m_fullMatrix);
+
+   #if defined(ENABLE_BGFX)
+   // In VR, a large part of the scene is usually out of view (backbox, room,...) while still having a significant cost for standalone headsets
+   if (!isUIPass && m_renderer->m_stereo3D == STEREO_VR && !m_groupdRendering && m_mesh.m_animationFrames.empty() && IsOutOfView())
+   {
+      m_renderer->m_renderDevice->m_skippedParts.outOfView++;
+      m_renderer->UpdateBasicShaderMatrix();
+      return;
+   }
+   #endif
 
    if (isUIPass)
    {

@@ -2308,6 +2308,14 @@ void RenderDevice::ResetActiveView()
    m_activeViewId = 1; // view 0 & 1 are reserved for mipmap generation (so 1 is before the first available for rendering)
 }
 
+void RenderDevice::OnPassStarted(const string& name, const RenderTarget* rt)
+{
+   if (rt == m_outputArea.target)
+      bgfx::setViewRect(m_activeViewId, 0, 0, static_cast<uint16_t>(m_outputArea.width), static_cast<uint16_t>(m_outputArea.height));
+   if (m_passProfilingFrames > 0)
+      m_profiledPasses[m_activeViewId] = name;
+}
+
 // Measure GPU time per pass for a few frames (not done continuously since it has a small cost)
 void RenderDevice::StartPassProfiling()
 {

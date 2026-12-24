@@ -1516,6 +1516,11 @@ void VRDevice::RenderFrame(RenderDevice* rd, const std::function<void(RenderTarg
          }
          submitFrame(vrRenderTarget);
 
+         // Low resolution frames only use a part of the image, which is enlarged by the headset
+         if (rd->m_outputArea.target == vrRenderTarget)
+            for (XrCompositionLayerProjectionView& view : renderLayerInfo.layerProjectionViews)
+               view.subImage.imageRect.extent = { rd->m_outputArea.width, rd->m_outputArea.height };
+
          // Fill out the XrCompositionLayerProjection structure for usage with xrEndFrame().
          renderLayerInfo.layerProjection.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT | XR_COMPOSITION_LAYER_CORRECT_CHROMATIC_ABERRATION_BIT;
          renderLayerInfo.layerProjection.space = m_referenceSpace;
@@ -1605,25 +1610,34 @@ float VRDevice::StartAutoResolution(const Settings& tableSettings)
    const std::lock_guard lock(m_autoResolutionMutex);
    m_autoResolutionEnabled = tableSettings.GetPlayerVR_AutoResolution();
    m_fastShadingMode = tableSettings.GetPlayerVR_FastShading();
+   m_halfReflectionsMode = tableSettings.GetPlayerVR_HalfReflections();
    m_autoResolution.Start(s_autoResolutionScale, m_displayRefreshRateMode == AutoRefreshRateMode, s_autoRefreshRate);
    const float scale = m_autoResolutionEnabled ? GetAutoResolutionScale() : tableSettings.GetPlayer_AAFactor();
    PLOGI << "Automatic resolution: " << (m_autoResolutionEnabled ? "enabled" : "disabled") << ", starting at scale: " << scale;
    return scale;
 }
 
-void VRDevice::UpdateFastShading(const float elapsed, const float gpuMs, const bool isPlaying)
+void VRDevice::UpdateLiveSwitches(const float elapsed, const float gpuMs, const bool isPlaying)
 {
-   if (m_fastShadingMode != FastShadingCompare)
+   if (m_fastShadingMode != SwitchCompare)
+      Shader::m_useFastPrograms = m_fastShadingMode == SwitchOn;
+   if (m_halfReflectionsMode != SwitchCompare)
+      RenderProbe::m_halfResolutionReflections = m_halfReflectionsMode == SwitchOn;
+
+   // Only one comparison at a time
+   std::atomic<bool>* const flag = m_fastShadingMode == SwitchCompare ? &Shader::m_useFastPrograms : m_halfReflectionsMode == SwitchCompare ? &RenderProbe::m_halfResolutionReflections : nullptr;
+   if (flag != m_comparison.flag)
    {
-      Shader::m_useFastPrograms = m_fastShadingMode == FastShadingOn;
-      m_shadingComparison = {};
-      return;
+      m_comparison = {};
+      m_comparison.flag = flag;
    }
+   if (flag == nullptr)
+      return;
    if (!isPlaying || elapsed <= 0.f || elapsed >= 1.f)
       return;
-   auto& c = m_shadingComparison;
+   auto& c = m_comparison;
    c.time += elapsed;
-   const int mode = Shader::m_useFastPrograms ? 1 : 0;
+   const int mode = *flag ? 1 : 0;
    if (c.time > 1.f && gpuMs > 0.f) // Measures are averaged and delayed by the headset, so skip the ones just after a switch
    {
       c.gpuMs[mode] += gpuMs;
@@ -1633,10 +1647,10 @@ void VRDevice::UpdateFastShading(const float elapsed, const float gpuMs, const b
       return;
    c.time = 0.f;
    c.nSwitches++;
-   Shader::m_useFastPrograms = mode == 0;
+   *flag = mode == 0;
    if (c.nSwitches % 2 == 0 && c.count[0] > 0 && c.count[1] > 0)
    {
-      PLOGI << std::format("Shader comparison after {} s: GPU {:.2f} ms with default shaders, {:.2f} ms with fast shaders (scale {:.1f})", 5 * c.nSwitches, c.gpuMs[0] / c.count[0], c.gpuMs[1] / c.count[1], m_autoResolution.GetScale());
+      PLOGI << std::format("Comparison of {} after {} s: GPU {:.2f} ms when off, {:.2f} ms when on (scale {:.1f})", flag == &Shader::m_useFastPrograms ? "fast shading" : "half resolution reflections", 5 * c.nSwitches, c.gpuMs[0] / c.count[0], c.gpuMs[1] / c.count[1], m_autoResolution.GetScale());
    }
 }
 
@@ -1649,7 +1663,7 @@ void VRDevice::UpdateAutoResolution(const XrFrameState& frameState, const bool i
       ApplyDisplayRefreshRate();
    }
    const float gpuMs = isPlaying ? QueryPerformanceMetric(m_gpuTimePath) : 0.f;
-   if (m_autoResolutionEnabled && m_fastShadingMode != FastShadingCompare) // Keep the resolution while comparing
+   if (m_autoResolutionEnabled && m_comparison.flag == nullptr) // Keep the resolution while comparing
    {
       const float prevScale = m_autoResolution.GetScale();
       const VRAutoResolution::Change change = m_autoResolution.AddFrame({ frameState.predictedDisplayTime, frameState.predictedDisplayPeriod, gpuMs, isPlaying });
@@ -1666,14 +1680,14 @@ void VRDevice::UpdateAutoResolution(const XrFrameState& frameState, const bool i
    // Log the state from time to time, to be able to analyze performance
    const float elapsed = static_cast<float>(static_cast<double>(frameState.predictedDisplayTime - m_autoResolutionLastFrame) * 1e-9);
    m_autoResolutionLastFrame = frameState.predictedDisplayTime;
-   UpdateFastShading(elapsed, gpuMs, isPlaying);
+   UpdateLiveSwitches(elapsed, gpuMs, isPlaying);
    if (isPlaying && elapsed > 0.f && elapsed < 1.f)
       m_autoResolutionLogTime += elapsed;
    if (m_autoResolutionLogTime >= 10.f)
    {
       m_autoResolutionLogTime = 0.f;
-      PLOGI << std::format("Performance: {:.1f} ms per frame, scale {:.1f}, late frames: {:.1f}%, GPU: {:.1f} ms, CPU: {:.1f} ms, fast shading: {}", static_cast<double>(frameState.predictedDisplayPeriod) * 1e-6,
-         m_autoResolution.GetScale(), 100.f * m_autoResolution.GetLate(), gpuMs, QueryPerformanceMetric(m_cpuTimePath), Shader::m_useFastPrograms ? "on" : "off");
+      PLOGI << std::format("Performance: {:.1f} ms per frame, scale {:.1f}, late frames: {:.1f}%, GPU: {:.1f} ms, CPU: {:.1f} ms, fast shading: {}, half reflections: {}", static_cast<double>(frameState.predictedDisplayPeriod) * 1e-6,
+         m_autoResolution.GetScale(), 100.f * m_autoResolution.GetLate(), gpuMs, QueryPerformanceMetric(m_cpuTimePath), Shader::m_useFastPrograms ? "on" : "off", RenderProbe::m_halfResolutionReflections ? "on" : "off");
       if (++m_performanceLogCount % 3 == 1)
          g_pplayer->m_renderer->m_renderDevice->m_logPerformanceDetails = true;
    }

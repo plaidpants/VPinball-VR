@@ -3029,6 +3029,11 @@ RenderTarget* Renderer::ApplyStereo(RenderTarget* renderedRT, RenderTarget* outp
 
 void Renderer::RenderFrame()
 {
+   #if defined(ENABLE_BGFX)
+   m_renderDevice->m_frameSkippedParts = m_renderDevice->m_skippedParts;
+   m_renderDevice->m_skippedParts = {};
+   #endif
+
    // Follow the resolution selected from the speed of the previous frames
    RenderTarget* previousFrame = nullptr;
    #if defined(ENABLE_XR) && defined(ENABLE_BGFX)
@@ -3197,7 +3202,20 @@ void Renderer::RenderFrame()
 
    // When rendering at a lower resolution, antialiasing must be applied before enlarging the image: filters expect output pixels to match the ones
    // they read, and leave dotted edges otherwise. The stereo pass (mixed reality) already does it by itself
-   const bool hasEnlargePass = m_stereo3D == STEREO_VR && (hasAntialiasPass || hasSharpenPass) && !hasStereoPass && !hasUpscalerPass && m_renderWidth > GetBackBufferTexture()->GetWidth();
+   bool hasEnlargePass = m_stereo3D == STEREO_VR && (hasAntialiasPass || hasSharpenPass) && !hasStereoPass && !hasUpscalerPass && m_renderWidth > GetBackBufferTexture()->GetWidth();
+
+   #if defined(ENABLE_XR) && defined(ENABLE_BGFX)
+   // Let the headset enlarge the image: this avoids a full resolution pass, and filtering the image twice.
+   // Not used while the menu is opened, to keep its text sharp.
+   m_renderDevice->m_outputArea = {};
+   #ifdef __ANDROID__
+   if (m_stereo3D == STEREO_VR && !hasStereoPass && !hasUpscalerPass && m_renderWidth > GetBackBufferTexture()->GetWidth() && !g_pplayer->m_liveUI->m_inGameUI.IsVisible())
+   {
+      hasEnlargePass = false;
+      m_renderDevice->m_outputArea = { m_renderDevice->GetOutputBackBuffer(), GetBackBufferTexture()->GetWidth(), GetBackBufferTexture()->GetHeight() };
+   }
+   #endif
+   #endif
 
    // Perform color grade LUT / dither / tonemapping, also applying bloom and AO
    RenderTarget* const tonemapRT

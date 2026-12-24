@@ -5,6 +5,7 @@
 #include "RenderPass.h"
 #include "RenderCommand.h"
 #include "RenderDevice.h"
+#include <map>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -209,11 +210,24 @@ void RenderFrame::LogBatchStats(const vector<RenderPass*>& sortedPasses) const
       PLOGI << std::format("Batch stats:    opaque parts freely ordered ({} draws), draws needed if merging identical settings: {}, + different positions: {}, + different textures: {}, or different materials: {}",
          nOpaque, freeSame.size(), freeTransform.size(), freeTexture.size(), freeMaterial.size());
    }
-   PLOGI << std::format("Batch stats: {} draws in {} passes", totalDraws, sortedPasses.size());
+   PLOGI << std::format("Batch stats: {} draws in {} passes, {} skipped as out of view, {} skipped as too faint", totalDraws, sortedPasses.size(), m_rd->m_frameSkippedParts.outOfView, m_rd->m_frameSkippedParts.faint);
 
    // What makes the materials different, for the biggest pass
    if (mainPass)
    {
+      std::map<ShaderTechnique, std::pair<unsigned int, unsigned int>> transparents;
+      for (const RenderCommand* const cmd : mainPass->m_commands)
+         if (cmd->IsDrawCommand() && cmd->IsTransparent())
+         {
+            auto& [nDraws, nIndices] = transparents[cmd->GetShaderState()->GetTechnique()];
+            nDraws++;
+            nIndices += cmd->GetIndicesCount();
+         }
+      string kinds;
+      for (const auto& [technique, count] : transparents)
+         kinds += std::format("{}{} {} ({} k triangles)", kinds.empty() ? "" : ", ", Shader::GetTechniqueName(technique), count.first, count.second / 3000);
+      PLOGI << "Batch stats: transparent parts of '" << mainPass->m_name << "': " << kinds;
+
       std::unordered_map<int, std::unordered_set<uint64_t>> values;
       vector<std::pair<ShaderUniform, uint64_t>> uniforms;
       for (const RenderCommand* const cmd : mainPass->m_commands)

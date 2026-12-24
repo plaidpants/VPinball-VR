@@ -314,6 +314,7 @@ private:
 
    Matrix3D m_fullMatrix;
    Matrix3D m_physicMatrix;
+   bool IsOutOfView();
    bool m_skipRendering = false;
    bool m_groupdRendering = false;
    int m_numGroupVertices = 0;

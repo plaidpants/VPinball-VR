@@ -294,6 +294,11 @@ void GraphicSettingsPage::BuildPage()
          Settings::m_propPlayerVR_FastShading, //
          [this]() { return m_player->m_vrDevice->GetFastShadingMode(); }, //
          [this](int, int v) { m_player->m_vrDevice->SetFastShadingMode(v); }));
+
+      AddItem(std::make_unique<InGameUIItem>( //
+         Settings::m_propPlayerVR_HalfReflections, //
+         [this]() { return m_player->m_vrDevice->GetHalfReflectionsMode(); }, //
+         [this](int, int v) { m_player->m_vrDevice->SetHalfReflectionsMode(v); }));
       #endif
    }
    #endif

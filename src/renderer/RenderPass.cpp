@@ -240,7 +240,7 @@ bool RenderPass::Execute(const bool log)
    {
       m_rt->Activate();
       #if defined(ENABLE_BGFX)
-      m_rt->GetRenderDevice()->SetProfiledPass(m_name);
+      m_rt->GetRenderDevice()->OnPassStarted(m_name, m_rt);
       if (m_areaOfInterest.x != FLT_MAX)
          bgfx::setViewScissor(m_rt->GetRenderDevice()->m_activeViewId, left, m_rt->GetHeight() - top, right - left, top - bottom);
       #if defined(_DEBUG)
@@ -255,7 +255,7 @@ bool RenderPass::Execute(const bool log)
       assert(m_singleLayerRendering < m_rt->m_nLayers);
       m_rt->Activate(m_singleLayerRendering);
       #if defined(ENABLE_BGFX)
-      m_rt->GetRenderDevice()->SetProfiledPass(m_name);
+      m_rt->GetRenderDevice()->OnPassStarted(m_name, m_rt);
       if (m_areaOfInterest.x != FLT_MAX)
          bgfx::setViewScissor(m_rt->GetRenderDevice()->m_activeViewId, left, m_rt->GetHeight() - top, right - left, top - bottom);
       #if defined(_DEBUG)
@@ -271,7 +271,7 @@ bool RenderPass::Execute(const bool log)
       {
          m_rt->Activate(layer);
          #if defined(ENABLE_BGFX)
-         m_rt->GetRenderDevice()->SetProfiledPass(m_name);
+         m_rt->GetRenderDevice()->OnPassStarted(m_name, m_rt);
          if (m_areaOfInterest.x != FLT_MAX)
             bgfx::setViewScissor(m_rt->GetRenderDevice()->m_activeViewId, left, m_rt->GetHeight() - top, right - left, top - bottom);
          #if defined(_DEBUG)

@@ -89,8 +89,8 @@ class LandingScreenViewModel : ViewModel() {
     private val _tableListSortOrder = MutableStateFlow(TableListSortOrder.A_Z)
     val tableListSortOrder: StateFlow<TableListSortOrder> = _tableListSortOrder
 
-    private val _search = MutableStateFlow("")
-    val search: StateFlow<String> = _search
+    private val _filter = MutableStateFlow(TableFilter())
+    val filter: StateFlow<TableFilter> = _filter
 
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage
@@ -164,17 +164,25 @@ class LandingScreenViewModel : ViewModel() {
 
         vpinballModel.tables = sortedTables
         _filteredTables.update { sortedTables }
-        search(search.value)
+        applyFilter()
     }
 
     fun search(query: String) {
-        _search.update { query }
+        _filter.update { it.copy(query = query) }
+        applyFilter()
+    }
+
+    fun toggleTag(tag: TableTag) {
+        _filter.update { it.toggle(tag) }
+        applyFilter()
+    }
+
+    private fun applyFilter() {
         val tables = vpinballModel.tables
-        if (query.isEmpty() || query.isBlank()) {
-            _filteredTables.update { tables.toList() }
-        } else {
-            _filteredTables.update { tables.filter { it.name.lowercase().contains(query.trim().lowercase()) } }
-        }
+        // Do not keep a quick filter which is not proposed anymore
+        val available = TableFilter.availableTags(tables.map { it.name }).map { it.first }.toSet()
+        _filter.update { it.copy(tags = it.tags intersect available) }
+        _filteredTables.update { _filter.value.apply(tables) { table -> table.name }.toList() }
     }
 
     fun refreshTables() {
@@ -196,7 +204,7 @@ class LandingScreenViewModel : ViewModel() {
 
         vpinballModel.tables = sortedTables
         _filteredTables.update { sortedTables }
-        search(search.value)
+        applyFilter()
 
         if (newTables.size == 1) {
             triggerScrollToTable(newTables[0])
@@ -205,7 +213,7 @@ class LandingScreenViewModel : ViewModel() {
 
     private fun removeTable(table: Table) {
         vpinballModel.tables = vpinballModel.tables.filter { it.uuid != table.uuid }
-        _filteredTables.update { tables -> tables.filter { it.uuid != table.uuid } }
+        applyFilter()
     }
 
     private fun fetchTables() {
@@ -232,7 +240,7 @@ class LandingScreenViewModel : ViewModel() {
                     withContext(Dispatchers.Main) {
                         vpinballModel.tables = sortedTables
                         _filteredTables.update { sortedTables }
-                        search(search.value)
+                        applyFilter()
                     }
                 } catch (e: Exception) {
                     withContext(Dispatchers.Main) {

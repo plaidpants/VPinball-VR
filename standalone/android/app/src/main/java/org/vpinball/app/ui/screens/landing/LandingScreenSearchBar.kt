@@ -49,6 +49,7 @@ fun LandingScreenSearchBar(
     focusManager: FocusManager,
     onFocusChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    onCancel: () -> Unit = {},
 ) {
     Row(
         modifier =
@@ -110,6 +111,7 @@ fun LandingScreenSearchBar(
                 onClick = {
                     searchTextFieldState.clearText()
                     focusManager.clearFocus()
+                    onCancel()
                 }
             ) {
                 Text(

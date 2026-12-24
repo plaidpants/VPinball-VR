@@ -5,10 +5,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.util.Locale
@@ -36,6 +38,18 @@ fun TableDownloaderScreen(onClose: () -> Unit) {
     val waiting = remember(queue) { queue.filter { it.state == DownloadState.WAITING } }
     val waitingPositions = remember(waiting) { waiting.withIndex().associate { (i, item) -> item.entry.name to i + 1 } }
     val installed = remember(tables) { tables.map { it.name }.toSet() }
+
+    // Kept while the downloader is closed
+    var filter by downloaderFilter
+    val focusManager = LocalFocusManager.current
+    val searchState = rememberTextFieldState(filter.query)
+    var searchIsFocused by remember { mutableStateOf(false) }
+    var showKeyboard by remember { mutableStateOf(false) }
+    LaunchedEffect(searchState.text) { filter = filter.copy(query = searchState.text.toString()) }
+    fun searchableName(entry: ArchiveTableEntry) = entry.name + " " + entry.importedName // The file name often tells more, like being made for VR
+    val availableTags = remember(entries) { TableFilter.availableTags(entries.map { searchableName(it) }) }
+    val filteredEntries = remember(entries, filter) { filter.apply(entries) { searchableName(it) } }
+
     val isDownloading = queue.any { it.state == DownloadState.DOWNLOADING }
     val isImporting = queue.any { it.state == DownloadState.IMPORTING }
 
@@ -48,56 +62,90 @@ fun TableDownloaderScreen(onClose: () -> Unit) {
                 )
             }
         ) { padding ->
-            Column(modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
-                Text("Visual Pinball Collection 2025-12-29", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (isLoading) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(12.dp))
-                    }
-                    Text(status, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    if (isDownloading) {
-                        TextButton(onClick = { TableDownloadQueue.cancelCurrent() }) { Text("Cancel") }
-                    }
-                }
-                if (isDownloading || isImporting) {
+            Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+                Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+                    Text("Visual Pinball Collection 2025-12-29", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(8.dp))
-                    val p = progress
-                    if (p != null) {
-                        LinearProgressIndicator(progress = { p.fraction }, modifier = Modifier.fillMaxWidth())
-                        Spacer(Modifier.height(4.dp))
-                        Text(progressText(p), style = MaterialTheme.typography.labelSmall)
-                    } else {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    }
-                }
-                if (waiting.isNotEmpty()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        val size = waiting.sumOf { it.entry.totalSize }
-                        Text(
-                            "${waiting.size} waiting (${sizeText(size)}). You can close this screen or play meanwhile.",
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = { TableDownloadQueue.clearWaiting() }) { Text("Clear waiting") }
+                        if (isLoading) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(12.dp))
+                        }
+                        Text(status, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        if (isDownloading) {
+                            TextButton(onClick = { TableDownloadQueue.cancelCurrent() }) { Text("Cancel") }
+                        }
+                    }
+                    if (isDownloading || isImporting) {
+                        Spacer(Modifier.height(8.dp))
+                        val p = progress
+                        if (p != null) {
+                            LinearProgressIndicator(progress = { p.fraction }, modifier = Modifier.fillMaxWidth())
+                            Spacer(Modifier.height(4.dp))
+                            Text(progressText(p), style = MaterialTheme.typography.labelSmall)
+                        } else {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                    if (waiting.isNotEmpty()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            val size = waiting.sumOf { it.entry.totalSize }
+                            Text(
+                                "${waiting.size} waiting (${sizeText(size)}). You can close this screen or play meanwhile.",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = { TableDownloadQueue.clearWaiting() }) { Text("Clear waiting") }
+                        }
+                    }
+                    if (entries.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        WithVrKeyboard {
+                            LandingScreenSearchBar(
+                                searchTextFieldState = searchState,
+                                searchText = filter.query,
+                                searchBarHeight = 58.dp,
+                                searchBarOpacity = 1f,
+                                isSearching = searchIsFocused || showKeyboard || filter.query.isNotEmpty(),
+                                focusManager = focusManager,
+                                onFocusChanged = {
+                                    searchIsFocused = it
+                                    if (it && useVrKeyboard) showKeyboard = true
+                                },
+                                onCancel = { showKeyboard = false },
+                            )
+                        }
+                        TableFilterChips(available = availableTags, selected = filter.tags, onToggle = { filter = filter.toggle(it) })
+                        if (filter.isActive) Text("${filteredEntries.size} of ${entries.size} tables", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    LazyVerticalGrid(columns = GridCells.Adaptive(minSize = 220.dp)) {
+                        items(filteredEntries, key = { it.name }) { entry ->
+                            TableCard(
+                                entry = entry,
+                                item = queued[entry.name],
+                                waitingPosition = waitingPositions[entry.name],
+                                isInstalled = entry.importedName in installed,
+                            )
+                        }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-                LazyVerticalGrid(columns = GridCells.Adaptive(minSize = 220.dp)) {
-                    items(entries, key = { it.name }) { entry ->
-                        TableCard(
-                            entry = entry,
-                            item = queued[entry.name],
-                            waitingPosition = waitingPositions[entry.name],
-                            isInstalled = entry.importedName in installed,
-                        )
-                    }
+                if (showKeyboard) {
+                    VrKeyboard(
+                        state = searchState,
+                        onDone = {
+                            showKeyboard = false
+                            focusManager.clearFocus()
+                        },
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
                 }
             }
         }
     }
 }
+
+private val downloaderFilter = mutableStateOf(TableFilter())
 
 @Composable
 private fun TableCard(entry: ArchiveTableEntry, item: QueuedTable?, waitingPosition: Int?, isInstalled: Boolean) {

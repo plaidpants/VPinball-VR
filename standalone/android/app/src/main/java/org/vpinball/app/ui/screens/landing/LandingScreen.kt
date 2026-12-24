@@ -119,14 +119,17 @@ fun LandingScreen(
     var importFilename by remember { mutableStateOf<String?>(null) }
 
     var searchIsFocused by remember { mutableStateOf(false) }
-    val searchText by viewModel.search.collectAsStateWithLifecycle()
+    var showKeyboard by remember { mutableStateOf(false) }
+    val filter by viewModel.filter.collectAsStateWithLifecycle()
+    val searchText = filter.query
 
-    val isSearching by remember { derivedStateOf { searchIsFocused || searchText.isNotEmpty() } }
+    val isSearching by remember { derivedStateOf { searchIsFocused || showKeyboard || filter.query.isNotEmpty() } }
 
     val searchTextFieldState = rememberTextFieldState(searchText)
 
     val filteredTables by viewModel.filteredTables.collectAsStateWithLifecycle()
     val tables = vpinballModel.tables
+    val availableTags = remember(tables) { TableFilter.availableTags(tables.map { it.name }) }
 
     val isFetchingTables by viewModel.isFetchingTables.collectAsStateWithLifecycle()
     val fetchProgress by viewModel.fetchProgress.collectAsStateWithLifecycle()
@@ -210,10 +213,10 @@ fun LandingScreen(
 
     LaunchedEffect(Unit) { LandingScreenViewModel.scrollToTableTrigger.collect { table -> scrollToTable = table } }
 
-    LaunchedEffect(scrollToTable, tables) {
+    LaunchedEffect(scrollToTable, filteredTables) {
         val table = scrollToTable
         if (table != null) {
-            val idx = tables.indexOfFirst { it.uuid == table.uuid }
+            val idx = filteredTables.indexOfFirst { it.uuid == table.uuid }
             if (idx >= 0) {
                 if (tableViewMode == TableViewMode.LIST) {
                     lazyListState.animateScrollToItem(idx)
@@ -226,6 +229,7 @@ fun LandingScreen(
     }
 
     BackHandler(enabled = isSearching) {
+        showKeyboard = false
         searchTextFieldState.clearText()
         focusManager.clearFocus()
     }
@@ -325,19 +329,30 @@ fun LandingScreen(
             }
         },
     ) { padding ->
-        BoxWithConstraints(modifier = Modifier.padding(padding).fillMaxWidth()) {
+        BoxWithConstraints(modifier = Modifier.padding(padding).fillMaxSize()) {
             val searchBarAllowance = 24.dp
-            val stableAvailableHeight = (this.maxHeight - maxSearchBarHeight - searchBarAllowance).coerceAtLeast(60.dp)
+            val chipsHeight = if (availableTags.size > 1) tableFilterChipsHeight else 0.dp
+            val stableAvailableHeight = (this.maxHeight - maxSearchBarHeight - chipsHeight - searchBarAllowance).coerceAtLeast(60.dp)
             Column(modifier = Modifier.fillMaxWidth()) {
-                LandingScreenSearchBar(
-                    searchTextFieldState = searchTextFieldState,
-                    searchText = searchText,
-                    searchBarHeight = searchBarHeight,
-                    searchBarOpacity = searchBarOpacity,
-                    isSearching = isSearching,
-                    focusManager = focusManager,
-                    onFocusChanged = { searchIsFocused = it },
-                )
+                WithVrKeyboard {
+                    LandingScreenSearchBar(
+                        searchTextFieldState = searchTextFieldState,
+                        searchText = searchText,
+                        searchBarHeight = searchBarHeight,
+                        searchBarOpacity = searchBarOpacity,
+                        isSearching = isSearching,
+                        focusManager = focusManager,
+                        onFocusChanged = {
+                            searchIsFocused = it
+                            if (it && useVrKeyboard) showKeyboard = true
+                        },
+                        onCancel = { showKeyboard = false },
+                    )
+                }
+
+                if (availableTags.size > 1) {
+                    TableFilterChips(available = availableTags, selected = filter.tags, onToggle = { viewModel.toggleTag(it) })
+                }
 
                 if (tables.isEmpty()) {
                     EmptyTablesList(modifier = Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeContent))
@@ -351,6 +366,7 @@ fun LandingScreen(
                         onPlay = { table ->
                             if (vpinballModel.activeTable != null) return@TablesList
                             focusManager.clearFocus()
+                            showKeyboard = false
                             val current = filteredTables.firstOrNull { it.uuid == table.uuid } ?: table
                             vpinballModel.activeTable = current
                             vpinballModel.showHUD(current.name, "Launching")
@@ -453,6 +469,17 @@ fun LandingScreen(
                         availableHeightOverride = stableAvailableHeight,
                     )
                 }
+            }
+
+            if (showKeyboard) {
+                VrKeyboard(
+                    state = searchTextFieldState,
+                    onDone = {
+                        showKeyboard = false
+                        focusManager.clearFocus()
+                    },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
             }
         }
     }

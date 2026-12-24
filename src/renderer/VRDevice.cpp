@@ -600,11 +600,7 @@ bool VRDevice::SetPassthroughEnabled(bool enable)
 {
    if (!m_passthroughAvailable)
       return false;
-   if (enable != m_passthroughEnabled)
-   {
-      m_passthroughEnabled = enable;
-      m_autoResolution.Reset(); // The headset lowers its CPU/GPU levels in mixed reality, so speed can't be compared
-   }
+   m_passthroughEnabled = enable;
    return true;
 }
 
@@ -1154,9 +1150,10 @@ void VRDevice::RenderFrame(RenderDevice* rd, const std::function<void(RenderTarg
    if (!sessionActive || !frameState.shouldRender)
       rendered = false;
 
+   // The headset lowers its CPU/GPU levels in mixed reality, so only measure the mode for which the resolution was selected
    if (m_autoResolutionEnabled)
       m_autoResolution.AddFrame(frameState.predictedDisplayTime, frameState.predictedDisplayPeriod,
-         rendered && m_sessionState == XR_SESSION_STATE_FOCUSED && g_pplayer->IsPlaying(false));
+         rendered && m_sessionState == XR_SESSION_STATE_FOCUSED && g_pplayer->IsPlaying(false) && m_passthroughEnabled == m_autoResolutionMR);
 
    if (rendered)
    {
@@ -1592,11 +1589,6 @@ void VRDevice::UpdateAutoResolution(Settings& tableSettings) const
    // The user may have changed the settings while playing
    if (!m_autoResolutionEnabled || !tableSettings.GetPlayerVR_AutoResolution())
       return;
-   if (m_passthroughEnabled != m_autoResolutionMR)
-   {
-      PLOGI << "Automatic resolution: not updated since mixed reality was switched";
-      return;
-   }
    const float rate = m_autoResolution.GetRate();
    const VRAutoResolution::State current { GetAutoResolutionScale(tableSettings),
       m_autoResolutionMR ? tableSettings.GetPlayerVR_AutoResolutionRateMR() : tableSettings.GetPlayerVR_AutoResolutionRate() };

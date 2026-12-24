@@ -124,5 +124,5 @@ public:
    uint32_t c_tested;
    uint32_t c_deepTested;
 #endif
-};
    bool m_cycleGuardReported = false; // The progress guard of PhysicsSimulateCycle was hit (logged once)
+};

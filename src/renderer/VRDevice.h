@@ -128,6 +128,7 @@
 #endif
 
 #include "parts/PartGroup.h"
+#include <atomic>
 #include "VRUIPanel.h"
 #include "VRAutoResolution.h"
 
@@ -199,9 +200,9 @@ public:
    int GetDisplayRefreshRateMode() const { return m_displayRefreshRateMode; }
    void SetDisplayRefreshRateMode(int mode);
    // Mixed reality (Meta Quest passthrough behind the rendered scene, the scene background being transparent)
-   bool IsPassthroughSupported() const { return m_passthrough != XR_NULL_HANDLE; }
+   bool IsPassthroughSupported() const { return m_passthroughAvailable; }
    bool IsPassthroughEnabled() const { return m_passthroughEnabled; }
-   bool SetPassthroughEnabled(bool enable); // Returns false if passthrough is not available or could not be started
+   bool SetPassthroughEnabled(bool enable); // Returns false if passthrough is not available. Applied by the render thread
    bool IsOpenXRReady() const { return m_xrInstance != XR_NULL_HANDLE; }
    void SetupHMD();
    bool IsOpenXRHMDReady() const { return m_systemID != XR_NULL_SYSTEM_ID; }
@@ -222,6 +223,8 @@ public:
 
    // Automatic resolution: returns the scale to use for the given table and start measuring its speed, or the one selected by the user if disabled
    float StartAutoResolution(const Settings& tableSettings);
+   // Scale selected for the given table, for the mode (virtual or mixed reality) used by this session
+   float GetAutoResolutionScale(const Settings& tableSettings) const { return m_autoResolutionMR ? tableSettings.GetPlayerVR_AutoResolutionScaleMR() : tableSettings.GetPlayerVR_AutoResolutionScale(); }
    // Update the settings of the table from the measured speed, for the next time it is played
    void UpdateAutoResolution(Settings& tableSettings) const;
 
@@ -333,6 +336,7 @@ private:
 
    VRAutoResolution m_autoResolution;
    bool m_autoResolutionEnabled = false;
+   bool m_autoResolutionMR = false; // Resolution of this session was selected for mixed reality, where the headset gives less performance
 
    bool m_debugUtilsExtensionSupported = false;
    XrDebugUtilsMessengerEXT m_debugUtilsMessenger = XR_NULL_HANDLE;
@@ -346,7 +350,17 @@ private:
    bool m_passthroughExtensionSupported = false;
    XrPassthroughFB m_passthrough = XR_NULL_HANDLE;
    XrPassthroughLayerFB m_passthroughLayer = XR_NULL_HANDLE;
-   bool m_passthroughEnabled = false;
+   bool m_passthroughAvailable = false;
+   std::atomic<bool> m_passthroughEnabled = false; // Requested state
+   uint32_t m_passthroughShutdownTime = 0;
+   void UpdatePassthrough();
+   void DestroyPassthroughLayer();
+   void DestroyPassthrough();
+
+   bool m_performanceSettingsExtensionSupported = false;
+   uint32_t m_performanceRequestTime = 0;
+   int m_nPerformanceRequests = 0;
+   void RequestPerformanceLevels();
 
    bgfx::RendererType::Enum m_rendererType;
    std::unique_ptr<class XRGraphicBackend> m_backend;

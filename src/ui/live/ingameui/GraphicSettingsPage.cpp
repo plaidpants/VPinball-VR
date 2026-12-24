@@ -1,6 +1,7 @@
 // license:GPLv3+
 
 #include "core/stdafx.h"
+#include "renderer/VRDevice.h"
 #include "GraphicSettingsPage.h"
 
 #include "renderer/Renderer.h"
@@ -257,7 +258,7 @@ void GraphicSettingsPage::BuildPage()
       {
          #if defined(ENABLE_XR)
          if (const Settings& settings = m_player->m_ptable->m_settings; m_player->IsVR() && settings.GetPlayerVR_AutoResolution())
-            return settings.GetPlayerVR_AutoResolutionScale();
+            return m_player->m_vrDevice->GetAutoResolutionScale(settings);
          #endif
          return m_player->m_ptable->m_settings.GetPlayer_AAFactor();
       }, //
@@ -288,6 +289,8 @@ void GraphicSettingsPage::BuildPage()
             { // Start again from full resolution
                tableSettings.ResetPlayerVR_AutoResolutionScale();
                tableSettings.ResetPlayerVR_AutoResolutionRate();
+               tableSettings.ResetPlayerVR_AutoResolutionScaleMR();
+               tableSettings.ResetPlayerVR_AutoResolutionRateMR();
             }
             tableSettings.SetPlayerVR_AutoResolution(v, false);
             m_notificationId = m_player->m_liveUI->PushNotification("This change will be applied after restarting the player."s, 3000, m_notificationId);

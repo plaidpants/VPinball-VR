@@ -240,6 +240,7 @@ VRDevice::VRDevice(const Settings& settings)
          m_convertTimespecTimeExtensionSupported = EnableExtensionIfSupported(XR_KHR_CONVERT_TIMESPEC_TIME_EXTENSION_NAME);
       #endif
       m_passthroughExtensionSupported = EnableExtensionIfSupported(XR_FB_PASSTHROUGH_EXTENSION_NAME);
+      m_performanceSettingsExtensionSupported = EnableExtensionIfSupported(XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
       // PICO: the bytedance/* interaction profiles suggested in XRInputHandler are only accepted with this extension
       EnableExtensionIfSupported("XR_BD_controller_interaction");
       m_displayRefreshRateExtensionSupported = EnableExtensionIfSupported(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
@@ -324,21 +325,8 @@ VRDevice::~VRDevice()
       // Destroy the reference XrSpace.
       OPENXR_CHECK(xrDestroySpace(m_referenceSpace), "Failed to destroy Space.")
 
-      if (m_passthroughLayer != XR_NULL_HANDLE)
-      {
-         PFN_xrDestroyPassthroughLayerFB xrDestroyPassthroughLayerFB;
-         OPENXR_CHECK(xrGetInstanceProcAddr(m_xrInstance, "xrDestroyPassthroughLayerFB", (PFN_xrVoidFunction*)&xrDestroyPassthroughLayerFB), "Failed to get xrDestroyPassthroughLayerFB.");
-         OPENXR_CHECK(xrDestroyPassthroughLayerFB(m_passthroughLayer), "Failed to destroy passthrough layer.");
-         m_passthroughLayer = XR_NULL_HANDLE;
-      }
-
-      if (m_passthrough != XR_NULL_HANDLE)
-      {
-         PFN_xrDestroyPassthroughFB xrDestroyPassthroughFB;
-         OPENXR_CHECK(xrGetInstanceProcAddr(m_xrInstance, "xrDestroyPassthroughFB", (PFN_xrVoidFunction*)&xrDestroyPassthroughFB), "Failed to get xrDestroyPassthroughFB.");
-         OPENXR_CHECK(xrDestroyPassthroughFB(m_passthrough), "Failed to destroy passthrough.");
-         m_passthrough = XR_NULL_HANDLE;
-      }
+      DestroyPassthroughLayer();
+      DestroyPassthrough();
 
       // Destroy the XrSession.
       OPENXR_CHECK(xrDestroySession(m_session), "Failed to destroy Session.");
@@ -610,34 +598,121 @@ void VRDevice::SetupHMD()
 
 bool VRDevice::SetPassthroughEnabled(bool enable)
 {
-   if (m_passthrough == XR_NULL_HANDLE || m_passthroughLayer == XR_NULL_HANDLE)
+   if (!m_passthroughAvailable)
       return false;
-   if (enable == m_passthroughEnabled)
-      return true;
-   if (enable)
+   if (enable != m_passthroughEnabled)
    {
-      PFN_xrPassthroughStartFB xrPassthroughStartFB;
-      PFN_xrPassthroughLayerResumeFB xrPassthroughLayerResumeFB;
-      OPENXR_CHECK(xrGetInstanceProcAddr(m_xrInstance, "xrPassthroughStartFB", (PFN_xrVoidFunction*)&xrPassthroughStartFB), "Failed to get xrPassthroughStartFB.");
-      OPENXR_CHECK(xrGetInstanceProcAddr(m_xrInstance, "xrPassthroughLayerResumeFB", (PFN_xrVoidFunction*)&xrPassthroughLayerResumeFB), "Failed to get xrPassthroughLayerResumeFB.");
-      if (xrPassthroughStartFB(m_passthrough) != XR_SUCCESS || xrPassthroughLayerResumeFB(m_passthroughLayer) != XR_SUCCESS)
-      {
-         PLOGE << "Failed to start passthrough";
-         return false;
-      }
+      m_passthroughEnabled = enable;
+      m_autoResolution.Reset(); // The headset lowers its CPU/GPU levels in mixed reality, so speed can't be compared
    }
-   else
-   {
-      PFN_xrPassthroughPauseFB xrPassthroughPauseFB;
-      PFN_xrPassthroughLayerPauseFB xrPassthroughLayerPauseFB;
-      OPENXR_CHECK(xrGetInstanceProcAddr(m_xrInstance, "xrPassthroughPauseFB", (PFN_xrVoidFunction*)&xrPassthroughPauseFB), "Failed to get xrPassthroughPauseFB.");
-      OPENXR_CHECK(xrGetInstanceProcAddr(m_xrInstance, "xrPassthroughLayerPauseFB", (PFN_xrVoidFunction*)&xrPassthroughLayerPauseFB), "Failed to get xrPassthroughLayerPauseFB.");
-      xrPassthroughLayerPauseFB(m_passthroughLayer);
-      xrPassthroughPauseFB(m_passthrough);
-   }
-   m_passthroughEnabled = enable;
-   PLOGI << "Meta Quest passthrough " << (enable ? "started" : "paused");
    return true;
+}
+
+void VRDevice::DestroyPassthroughLayer()
+{
+   if (m_passthroughLayer == XR_NULL_HANDLE)
+      return;
+   PFN_xrPassthroughLayerPauseFB xrPassthroughLayerPauseFB = nullptr;
+   PFN_xrDestroyPassthroughLayerFB xrDestroyPassthroughLayerFB = nullptr;
+   OPENXR_CHECK(xrGetInstanceProcAddr(m_xrInstance, "xrPassthroughLayerPauseFB", (PFN_xrVoidFunction*)&xrPassthroughLayerPauseFB), "Failed to get xrPassthroughLayerPauseFB.");
+   OPENXR_CHECK(xrGetInstanceProcAddr(m_xrInstance, "xrDestroyPassthroughLayerFB", (PFN_xrVoidFunction*)&xrDestroyPassthroughLayerFB), "Failed to get xrDestroyPassthroughLayerFB.");
+   if (xrPassthroughLayerPauseFB)
+      xrPassthroughLayerPauseFB(m_passthroughLayer);
+   if (xrDestroyPassthroughLayerFB)
+      OPENXR_CHECK(xrDestroyPassthroughLayerFB(m_passthroughLayer), "Failed to destroy passthrough layer.");
+   m_passthroughLayer = XR_NULL_HANDLE;
+}
+
+void VRDevice::DestroyPassthrough()
+{
+   if (m_passthrough == XR_NULL_HANDLE)
+      return;
+   PFN_xrPassthroughPauseFB xrPassthroughPauseFB = nullptr;
+   PFN_xrDestroyPassthroughFB xrDestroyPassthroughFB = nullptr;
+   OPENXR_CHECK(xrGetInstanceProcAddr(m_xrInstance, "xrPassthroughPauseFB", (PFN_xrVoidFunction*)&xrPassthroughPauseFB), "Failed to get xrPassthroughPauseFB.");
+   OPENXR_CHECK(xrGetInstanceProcAddr(m_xrInstance, "xrDestroyPassthroughFB", (PFN_xrVoidFunction*)&xrDestroyPassthroughFB), "Failed to get xrDestroyPassthroughFB.");
+   if (xrPassthroughPauseFB)
+      xrPassthroughPauseFB(m_passthrough);
+   if (xrDestroyPassthroughFB)
+      OPENXR_CHECK(xrDestroyPassthroughFB(m_passthrough), "Failed to destroy passthrough.");
+   m_passthrough = XR_NULL_HANDLE;
+}
+
+// Start and stop passthrough as requested. This is done between 2 frames by the render thread, which submits the passthrough layer.
+//
+// The Quest holds the CPU/GPU at levels 3/2 (instead of 4/4) as long as the passthrough feature exists, even if it is paused without any layer,
+// and does not raise them back by itself (measured on SoundStage VR). So passthrough is fully shut down when leaving mixed reality: layer first,
+// then the feature one second later (doing it with the layer still alive could hang after a few switches), then the levels are requested again.
+void VRDevice::UpdatePassthrough()
+{
+   const uint32_t now = msec();
+   if (m_passthroughEnabled)
+   {
+      if (m_passthroughLayer != XR_NULL_HANDLE)
+         return;
+      XrResult result = XR_SUCCESS;
+      if (m_passthrough == XR_NULL_HANDLE)
+      {
+         PFN_xrCreatePassthroughFB xrCreatePassthroughFB = nullptr;
+         OPENXR_CHECK(xrGetInstanceProcAddr(m_xrInstance, "xrCreatePassthroughFB", (PFN_xrVoidFunction*)&xrCreatePassthroughFB), "Failed to get xrCreatePassthroughFB.");
+         XrPassthroughCreateInfoFB passthroughCI { XR_TYPE_PASSTHROUGH_CREATE_INFO_FB };
+         passthroughCI.flags = XR_PASSTHROUGH_IS_RUNNING_AT_CREATION_BIT_FB;
+         result = xrCreatePassthroughFB ? xrCreatePassthroughFB(m_session, &passthroughCI, &m_passthrough) : XR_ERROR_FUNCTION_UNSUPPORTED;
+      }
+      if (XR_SUCCEEDED(result))
+      {
+         PFN_xrCreatePassthroughLayerFB xrCreatePassthroughLayerFB = nullptr;
+         OPENXR_CHECK(xrGetInstanceProcAddr(m_xrInstance, "xrCreatePassthroughLayerFB", (PFN_xrVoidFunction*)&xrCreatePassthroughLayerFB), "Failed to get xrCreatePassthroughLayerFB.");
+         XrPassthroughLayerCreateInfoFB passthroughLayerCI { XR_TYPE_PASSTHROUGH_LAYER_CREATE_INFO_FB };
+         passthroughLayerCI.passthrough = m_passthrough;
+         passthroughLayerCI.purpose = XR_PASSTHROUGH_LAYER_PURPOSE_RECONSTRUCTION_FB;
+         passthroughLayerCI.flags = XR_PASSTHROUGH_IS_RUNNING_AT_CREATION_BIT_FB;
+         result = xrCreatePassthroughLayerFB ? xrCreatePassthroughLayerFB(m_session, &passthroughLayerCI, &m_passthroughLayer) : XR_ERROR_FUNCTION_UNSUPPORTED;
+      }
+      if (XR_FAILED(result))
+      {
+         PLOGE << "Failed to start passthrough (result: " << result << ')';
+         m_passthroughLayer = XR_NULL_HANDLE;
+         DestroyPassthrough();
+         m_passthroughAvailable = false;
+         m_passthroughEnabled = false;
+         return;
+      }
+      m_nPerformanceRequests = 0;
+      PLOGI << "Passthrough started";
+   }
+   else if (m_passthroughLayer != XR_NULL_HANDLE)
+   {
+      DestroyPassthroughLayer();
+      m_passthroughShutdownTime = now + 1000;
+      PLOGI << "Passthrough layer removed";
+   }
+   else if (m_passthrough != XR_NULL_HANDLE && static_cast<int32_t>(now - m_passthroughShutdownTime) >= 0)
+   {
+      DestroyPassthrough();
+      m_performanceRequestTime = now + 500;
+      m_nPerformanceRequests = 2;
+      PLOGI << "Passthrough shut down";
+   }
+   else if (m_nPerformanceRequests > 0 && static_cast<int32_t>(now - m_performanceRequestTime) >= 0)
+   {
+      RequestPerformanceLevels();
+      m_performanceRequestTime = now + 1500;
+      m_nPerformanceRequests--;
+   }
+}
+
+void VRDevice::RequestPerformanceLevels()
+{
+   if (!m_performanceSettingsExtensionSupported || !m_sessionRunning)
+      return;
+   PFN_xrPerfSettingsSetPerformanceLevelEXT xrPerfSettingsSetPerformanceLevelEXT = nullptr;
+   OPENXR_CHECK(xrGetInstanceProcAddr(m_xrInstance, "xrPerfSettingsSetPerformanceLevelEXT", (PFN_xrVoidFunction*)&xrPerfSettingsSetPerformanceLevelEXT), "Failed to get xrPerfSettingsSetPerformanceLevelEXT.");
+   if (xrPerfSettingsSetPerformanceLevelEXT == nullptr)
+      return;
+   const XrResult cpu = xrPerfSettingsSetPerformanceLevelEXT(m_session, XR_PERF_SETTINGS_DOMAIN_CPU_EXT, XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT);
+   const XrResult gpu = xrPerfSettingsSetPerformanceLevelEXT(m_session, XR_PERF_SETTINGS_DOMAIN_GPU_EXT, XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT);
+   PLOGI << "Requested high CPU/GPU levels (results: " << cpu << ", " << gpu << ')';
 }
 
 void VRDevice::SetDisplayRefreshRateMode(int mode)
@@ -712,30 +787,9 @@ void VRDevice::CreateSession()
    OPENXR_CHECK(xrCreateSession(m_xrInstance, &sessionCI, &m_session), "Failed to create Session.");
    assert(m_session);
 
-   // Initialize passthrough if supported (Meta Quest MR feature). It is always created (to allow switching mixed reality on/off while playing),
-   // but only running when enabled (no camera processing otherwise), see SetPassthroughEnabled
-   if (m_passthroughExtensionSupported && g_pplayer)
-   {
-      const bool enabled = g_pplayer->m_ptable->m_settings.GetPlayerVR_UsePassthroughColor();
-      PFN_xrCreatePassthroughFB xrCreatePassthroughFB;
-      OPENXR_CHECK(xrGetInstanceProcAddr(m_xrInstance, "xrCreatePassthroughFB", (PFN_xrVoidFunction*)&xrCreatePassthroughFB), "Failed to get xrCreatePassthroughFB.");
-
-      XrPassthroughCreateInfoFB passthroughCI { XR_TYPE_PASSTHROUGH_CREATE_INFO_FB };
-      passthroughCI.flags = enabled ? XR_PASSTHROUGH_IS_RUNNING_AT_CREATION_BIT_FB : 0;
-      OPENXR_CHECK(xrCreatePassthroughFB(m_session, &passthroughCI, &m_passthrough), "Failed to create passthrough.");
-
-      PFN_xrCreatePassthroughLayerFB xrCreatePassthroughLayerFB;
-      OPENXR_CHECK(xrGetInstanceProcAddr(m_xrInstance, "xrCreatePassthroughLayerFB", (PFN_xrVoidFunction*)&xrCreatePassthroughLayerFB), "Failed to get xrCreatePassthroughLayerFB.");
-
-      XrPassthroughLayerCreateInfoFB passthroughLayerCI { XR_TYPE_PASSTHROUGH_LAYER_CREATE_INFO_FB };
-      passthroughLayerCI.passthrough = m_passthrough;
-      passthroughLayerCI.purpose = XR_PASSTHROUGH_LAYER_PURPOSE_RECONSTRUCTION_FB;
-      passthroughLayerCI.flags = enabled ? XR_PASSTHROUGH_IS_RUNNING_AT_CREATION_BIT_FB : 0;
-      OPENXR_CHECK(xrCreatePassthroughLayerFB(m_session, &passthroughLayerCI, &m_passthroughLayer), "Failed to create passthrough layer.");
-
-      m_passthroughEnabled = enabled;
-      PLOGI << "Meta Quest passthrough initialized successfully (" << (enabled ? "running" : "paused") << ')';
-   }
+   // Passthrough (Meta Quest MR feature) only exists while mixed reality is on, see UpdatePassthrough
+   m_passthroughAvailable = m_passthroughExtensionSupported && g_pplayer;
+   m_passthroughEnabled = m_passthroughAvailable && g_pplayer->m_ptable->m_settings.GetPlayerVR_UsePassthroughColor();
 
    // Fill out an XrReferenceSpaceCreateInfo structure and create a reference XrSpace, specifying an identity pose as the origin and a stage space, defaulting to a local space.
    uint32_t referenceSpaceCount;
@@ -924,6 +978,7 @@ void VRDevice::PollEvents()
             OPENXR_CHECK(xrBeginSession(m_session, &sessionBeginInfo), "Failed to begin Session.");
             m_sessionRunning = true;
             ApplyDisplayRefreshRate();
+            RequestPerformanceLevels();
          }
          if (sessionStateChanged->state == XR_SESSION_STATE_STOPPING)
          {
@@ -960,6 +1015,9 @@ void VRDevice::PollEvents()
       }
       }
    }
+
+   if (m_session != XR_NULL_HANDLE)
+      UpdatePassthrough();
 }
 
 void VRDevice::UpdateVisibilityMask(RenderDevice* rd)
@@ -1523,8 +1581,9 @@ void VRDevice::RecenterTable()
 float VRDevice::StartAutoResolution(const Settings& tableSettings)
 {
    m_autoResolutionEnabled = tableSettings.GetPlayerVR_AutoResolution();
-   const float scale = m_autoResolutionEnabled ? tableSettings.GetPlayerVR_AutoResolutionScale() : tableSettings.GetPlayer_AAFactor();
-   PLOGI << "Automatic resolution: " << (m_autoResolutionEnabled ? "enabled" : "disabled") << ", scale: " << scale;
+   m_autoResolutionMR = m_passthroughExtensionSupported && tableSettings.GetPlayerVR_UsePassthroughColor();
+   const float scale = m_autoResolutionEnabled ? GetAutoResolutionScale(tableSettings) : tableSettings.GetPlayer_AAFactor();
+   PLOGI << "Automatic resolution: " << (m_autoResolutionEnabled ? "enabled" : "disabled") << (m_autoResolutionMR ? " (mixed reality)" : " (virtual reality)") << ", scale: " << scale;
    return scale;
 }
 
@@ -1533,14 +1592,28 @@ void VRDevice::UpdateAutoResolution(Settings& tableSettings) const
    // The user may have changed the settings while playing
    if (!m_autoResolutionEnabled || !tableSettings.GetPlayerVR_AutoResolution())
       return;
+   if (m_passthroughEnabled != m_autoResolutionMR)
+   {
+      PLOGI << "Automatic resolution: not updated since mixed reality was switched";
+      return;
+   }
    const float rate = m_autoResolution.GetRate();
-   const VRAutoResolution::State current { tableSettings.GetPlayerVR_AutoResolutionScale(), tableSettings.GetPlayerVR_AutoResolutionRate() };
+   const VRAutoResolution::State current { GetAutoResolutionScale(tableSettings),
+      m_autoResolutionMR ? tableSettings.GetPlayerVR_AutoResolutionRateMR() : tableSettings.GetPlayerVR_AutoResolutionRate() };
    const VRAutoResolution::State next = VRAutoResolution::Next(current, rate);
    PLOGI << "Automatic resolution: measured speed: " << rate << " of the display rate, scale: " << current.m_scale << " -> " << next.m_scale;
    if (next == current)
       return;
-   tableSettings.SetPlayerVR_AutoResolutionScale(next.m_scale, true);
-   tableSettings.SetPlayerVR_AutoResolutionRate(next.m_previousRate, true);
+   if (m_autoResolutionMR)
+   {
+      tableSettings.SetPlayerVR_AutoResolutionScaleMR(next.m_scale, true);
+      tableSettings.SetPlayerVR_AutoResolutionRateMR(next.m_previousRate, true);
+   }
+   else
+   {
+      tableSettings.SetPlayerVR_AutoResolutionScale(next.m_scale, true);
+      tableSettings.SetPlayerVR_AutoResolutionRate(next.m_previousRate, true);
+   }
 }
 
 bool VRDevice::GetUIMatrices(const bool interactive, const float uiWidth, const float uiHeight, Matrix3D uiToClip[2])

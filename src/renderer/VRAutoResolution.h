@@ -46,6 +46,14 @@ public:
       }
    }
 
+   // Discard what was measured so far
+   void Reset()
+   {
+      const std::lock_guard lock(m_mutex);
+      m_warmup = m_frames = m_periods = m_seconds = 0.f;
+      m_rates.clear();
+   }
+
    // Ratio of the display refresh rate which was reached, or 0 if the table was not played long enough
    float GetRate() const
    {

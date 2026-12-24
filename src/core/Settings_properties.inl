@@ -272,6 +272,8 @@ PropFloatUnbounded(PlayerVR, ResFactor, "ResFactor"s, ""s, -1.f); // Ratio of th
 PropBool(PlayerVR, AutoResolution, "Automatic Resolution"s, "Measure the speed of each table while playing, and lower its resolution the next time it is played if it is not smooth.\nReplaces 'Full Scene Anti Aliasing', and is switched off by changing it. Switch off then on to start again for this table"s, g_isMobile);
 PropFloat(PlayerVR, AutoResolutionScale, "Automatic Resolution Scale"s, "Resolution scale selected for a table by 'Automatic Resolution'"s, 0.5f, 1.f, 1.f);
 PropFloat(PlayerVR, AutoResolutionRate, "Automatic Resolution Rate"s, "Speed measured before the last change of 'Automatic Resolution'"s, -1.f, 1.f, 0.f);
+PropFloat(PlayerVR, AutoResolutionScaleMR, "Automatic Resolution Scale (Mixed Reality)"s, "Resolution scale selected for a table by 'Automatic Resolution' in mixed reality"s, 0.5f, 1.f, 1.f);
+PropFloat(PlayerVR, AutoResolutionRateMR, "Automatic Resolution Rate (Mixed Reality)"s, "Speed measured before the last change of 'Automatic Resolution' in mixed reality"s, -1.f, 1.f, 0.f);
 PropBool(PlayerVR, LockFeetToGround, "Lock Feet to Ground"s, "Lock cabinet feet to ground. This usually feels more natural (avoid floating cabinet) but may be deactivated for example for playing mini flipper seated at a desk."s, true);
 
 // Physics override profiles

@@ -53,8 +53,8 @@ void AudioSettingsPage::BuildPage()
 
    AddItem(std::make_unique<InGameUIItem>( //
       Settings::m_propPlayer_BackglassAutoVolume, //
-      [this]() { return m_player->m_audioPlayer->IsStreamAutoGain(); }, //
-      [this](bool v) { m_player->m_audioPlayer->SetStreamAutoGain(v); }));
+      [this]() { return m_player->m_audioPlayer->IsAutoLevel(); }, //
+      [this](bool v) { m_player->m_audioPlayer->SetAutoLevel(v); }));
 
    AddItem(std::make_unique<InGameUIItem>(InGameUIItem::LabelType::Header, "Audio Source Levels"s));
 
@@ -99,7 +99,7 @@ void AudioSettingsPage::BuildPage()
                     m_devices[v], //
                     m_player->m_ptable->m_settings.GetPlayer_SoundDevice(), //
                     static_cast<VPX::SoundConfigTypes>(m_player->m_ptable->m_settings.GetPlayer_Sound3D()));
-                 m_player->m_audioPlayer->SetStreamAutoGain(m_player->m_ptable->m_settings.GetPlayer_BackglassAutoVolume());
+                 m_player->m_audioPlayer->SetAutoLevel(m_player->m_ptable->m_settings.GetPlayer_BackglassAutoVolume()); m_player->UpdateVolume();
               }, //
               [](Settings& settings) { settings.ResetPlayer_SoundDeviceBG(); }, //
               [this](int v, Settings& settings, bool isTableOverride) { settings.SetPlayer_SoundDeviceBG(m_devices[v], isTableOverride); }))
@@ -123,7 +123,7 @@ void AudioSettingsPage::BuildPage()
             m_player->m_ptable->m_settings.GetPlayer_SoundDeviceBG(), //
             m_devices[v], //
             static_cast<VPX::SoundConfigTypes>(m_player->m_ptable->m_settings.GetPlayer_Sound3D()));
-         m_player->m_audioPlayer->SetStreamAutoGain(m_player->m_ptable->m_settings.GetPlayer_BackglassAutoVolume());
+         m_player->m_audioPlayer->SetAutoLevel(m_player->m_ptable->m_settings.GetPlayer_BackglassAutoVolume()); m_player->UpdateVolume();
       }, //
       [](Settings& settings) { settings.ResetPlayer_SoundDevice(); }, //
       [this](int v, Settings& settings, bool isTableOverride) { settings.SetPlayer_SoundDevice(m_devices[v], isTableOverride); })).m_excludeFromDefault = true;
@@ -136,7 +136,7 @@ void AudioSettingsPage::BuildPage()
             m_player->m_ptable->m_settings.GetPlayer_SoundDeviceBG(), //
             m_player->m_ptable->m_settings.GetPlayer_SoundDevice(), //
             static_cast<VPX::SoundConfigTypes>(v));
-         m_player->m_audioPlayer->SetStreamAutoGain(m_player->m_ptable->m_settings.GetPlayer_BackglassAutoVolume());
+         m_player->m_audioPlayer->SetAutoLevel(m_player->m_ptable->m_settings.GetPlayer_BackglassAutoVolume()); m_player->UpdateVolume();
       }));
 }
 }

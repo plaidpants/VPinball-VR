@@ -346,7 +346,7 @@ Player::Player(PinTable *const table, const PlayMode playMode)
 
    m_backglassVolume = dequantizeUnsignedPercent(m_ptable->m_settings.GetPlayer_MusicVolume());
    m_playfieldVolume = dequantizeUnsignedPercent(m_ptable->m_settings.GetPlayer_SoundVolume());
-   m_audioPlayer->SetStreamAutoGain(m_ptable->m_settings.GetPlayer_BackglassAutoVolume());
+   m_audioPlayer->SetAutoLevel(m_ptable->m_settings.GetPlayer_BackglassAutoVolume());
    UpdateVolume();
 
    //

@@ -3,6 +3,7 @@
 #include "core/stdafx.h"
 #include "AudioPlayer.h"
 #include "AudioStreamPlayer.h"
+#include "LoudnessLeveler.h"
 #include "SoundPlayer.h"
 #include "utils/denormals.h"
 #include <SDL3/SDL.h>
@@ -22,7 +23,16 @@ struct ma_device_ex
    SDL_AudioDeviceID deviceID;
    SDL_AudioStream* stream;
    vector<uint8_t> buffer;
+   std::shared_ptr<VPX::LoudnessLeveler> leveler;
 };
+
+// Renders the sounds of the engine attached to the device (as 32 bit float), then levels them
+static void ma_leveled_data_callback(ma_device* pDevice, void* pFramesOut, const void* pFramesIn, ma_uint32 frameCount)
+{
+   ma_engine_data_callback_internal(pDevice, pFramesOut, pFramesIn, frameCount);
+   if (const auto& leveler = reinterpret_cast<ma_device_ex*>(pDevice)->leveler; leveler && pDevice->playback.format == ma_format_f32)
+      leveler->Process(static_cast<float*>(pFramesOut), static_cast<int>(frameCount), static_cast<int>(pDevice->playback.channels), static_cast<int>(pDevice->sampleRate));
+}
 
 static ma_result ma_context_enumerate_devices__sdl(ma_context* pContext, ma_enum_devices_callback_proc callback, void* pUserData)
 {
@@ -206,6 +216,10 @@ static ma_result ma_context_init__sdl(ma_context* pContext, const ma_context_con
 namespace VPX
 {
 
+// Music and speech, slightly above the mechanical sounds
+static constexpr LoudnessLeveler::Config backglassLevel { -20.f, -14.f, 20.f };
+static constexpr LoudnessLeveler::Config playfieldLevel { -25.f, -14.f, 16.f };
+
 AudioPlayer::AudioPlayer(const string& backglassDevice, const string& playfieldDevice, SoundConfigTypes playfieldSoundMode)
    : m_soundMode3D(playfieldSoundMode)
 {
@@ -283,7 +297,8 @@ AudioPlayer::AudioPlayer(const string& backglassDevice, const string& playfieldD
          result = ma_engine_init(&engineConfig, m_backglassEngine.get());
          if (result == MA_SUCCESS)
          {
-            m_backglassDevice->device.onData = ma_engine_data_callback_internal;
+            m_backglassDevice->leveler = std::make_shared<LoudnessLeveler>(backglassLevel);
+            m_backglassDevice->device.onData = ma_leveled_data_callback;
             m_backglassDevice->device.pUserData = m_backglassEngine.get();
             ma_engine_start(m_backglassEngine.get());
          }
@@ -327,7 +342,8 @@ AudioPlayer::AudioPlayer(const string& backglassDevice, const string& playfieldD
          result = ma_engine_init(&engineConfig, m_playfieldEngine.get());
          if (result == MA_SUCCESS)
          {
-            m_playfieldDevice->device.onData = ma_engine_data_callback_internal;
+            m_playfieldDevice->leveler = std::make_shared<LoudnessLeveler>(playfieldLevel);
+            m_playfieldDevice->device.onData = ma_leveled_data_callback;
             m_playfieldDevice->device.pUserData = m_playfieldEngine.get();
             ma_engine_start(m_playfieldEngine.get());
          }
@@ -349,6 +365,7 @@ AudioPlayer::AudioPlayer(const string& backglassDevice, const string& playfieldD
 
 AudioPlayer::~AudioPlayer()
 {
+   LogLevels();
    m_soundPlayers.clear();
    m_audioStreams.clear();
    m_pendingDeleteAudioStreams.clear();
@@ -379,13 +396,58 @@ void AudioPlayer::SetMainVolume(float backglassVolume, float playfieldVolume)
          player->SetMainVolume(backglassVolume, playfieldVolume);
    for (const auto& player : m_audioStreams)
       player->SetMainVolume(backglassVolume);
+   UpdateLevelers();
 }
 
-void AudioPlayer::SetStreamAutoGain(bool enable)
+void AudioPlayer::SetAutoLevel(bool enable)
 {
-   m_streamAutoGain = enable;
-   for (const auto& player : m_audioStreams)
-      player->SetAutoGain(enable);
+   m_autoLevel = enable;
+   UpdateLevelers();
+}
+
+void AudioPlayer::UpdateLevelers()
+{
+   // The volume is applied to the sounds before they reach the levelers, with a square root (see SoundPlayer::ApplyVolume)
+   if (m_backglassDevice && m_backglassDevice->leveler)
+   {
+      m_backglassDevice->leveler->SetSourceVolume(sqrtf(m_backglassVolume));
+      m_backglassDevice->leveler->SetEnabled(m_autoLevel);
+   }
+   if (m_playfieldDevice && m_playfieldDevice->leveler)
+   {
+      m_playfieldDevice->leveler->SetSourceVolume(sqrtf(m_playfieldVolume));
+      m_playfieldDevice->leveler->SetEnabled(m_autoLevel);
+   }
+   for (const auto& [name, leveler] : m_streamLevelers)
+      leveler->SetEnabled(m_autoLevel);
+}
+
+std::shared_ptr<LoudnessLeveler> AudioPlayer::GetStreamLeveler(const string& name)
+{
+   auto& leveler = m_streamLevelers[name.substr(0, name.rfind('.'))]; // Names are 'source.stream'
+   if (leveler == nullptr)
+   {
+      leveler = std::make_shared<LoudnessLeveler>(backglassLevel);
+      leveler->SetEnabled(m_autoLevel);
+   }
+   return leveler;
+}
+
+void AudioPlayer::LogLevels() const
+{
+   const auto log = [](const string& name, const std::shared_ptr<LoudnessLeveler>& leveler)
+   {
+      if (leveler && leveler->GetActiveTime() > 0.f)
+      {
+         PLOGI << "Audio level of " << name << ": " << leveler->GetLoudnessDb() << " dB over " << leveler->GetActiveTime() << "s, adjusted by " << leveler->GetGainDb() << " dB";
+      }
+   };
+   if (m_backglassDevice)
+      log("backglass sounds and music"s, m_backglassDevice->leveler);
+   if (m_playfieldDevice)
+      log("playfield sounds"s, m_playfieldDevice->leveler);
+   for (const auto& [name, leveler] : m_streamLevelers)
+      log(name, leveler);
 }
 
 AudioPlayer::AudioStreamID AudioPlayer::OpenAudioStream(const string& name, int frequency, int channels, bool isFloat)
@@ -401,7 +463,7 @@ AudioPlayer::AudioStreamID AudioPlayer::OpenAudioStream(const string& name, int 
       return nullptr;
    AudioStreamID stream = std::move(audioStream);
    stream->SetMainVolume(m_backglassVolume);
-   stream->SetAutoGain(m_streamAutoGain);
+   stream->SetLeveler(GetStreamLeveler(name));
    stream->SetName(name);
    m_audioStreams.push_back(stream);
    return stream;

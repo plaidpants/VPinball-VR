@@ -1144,6 +1144,7 @@ void Renderer::SetupShaders()
    if (!m_shaderDirty && isRoomLightOn == m_isRoomLightOn)
       return;
    m_shaderDirty = false;
+   const bool isRoomLightSwitched = m_isRoomLightOn != isRoomLightOn;
    m_isRoomLightOn = isRoomLightOn;
 
    const vec4 envEmissionScale_TexWidth(m_table->m_envEmissionScale * m_sceneLighting.GetGlobalEmissionScale(),
@@ -1204,7 +1205,7 @@ void Renderer::SetupShaders()
          for (unsigned int c = 0; c < 3; ++c)
             lightEmission[i][c] = fill * (1.f - ambientPart) / static_cast<float>(MAX_LIGHT_SOURCES) * lampHeight * lampHeight;
       }
-      PLOGI << "Room light: table light " << tableLight << " (environment " << m_envIrradiance << " x " << m_table->m_envEmissionScale << ", scene lighting "
+      PLOGI_IF(isRoomLightSwitched) << "Room light: table light " << tableLight << " (environment " << m_envIrradiance << " x " << m_table->m_envEmissionScale << ", scene lighting "
             << m_sceneLighting.GetGlobalEmissionScale() << "), adding " << fill;
       // Not applied to the ball: it already mirrors the brighter playfield, and its shader would add the ambient once for each of its 10 lights, as a grey haze
    }

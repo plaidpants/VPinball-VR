@@ -79,6 +79,7 @@ private:
    float m_adjustedValue = 0.f;
    uint32_t m_lastUpdateMs = 0;
    uint32_t m_pressStartMs = 0;
+   uint32_t m_lastChoiceMs = 0;
    string m_pressedItemLabel;
    float m_pressedItemScroll = 0.f;
    bool m_isDraggingScroll = false;

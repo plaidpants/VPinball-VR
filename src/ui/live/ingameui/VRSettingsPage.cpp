@@ -15,6 +15,7 @@ namespace VPX::InGameUI
 VRSettingsPage::VRSettingsPage()
    : InGameUIPage("Virtual Reality Settings"s, ""s, SaveMode::Both)
 {
+   m_enableTableRoom = m_player->m_ptable->m_settings.GetPlayerVR_EnableTableRoom();
 }
 
 void VRSettingsPage::BuildPage()
@@ -126,6 +127,11 @@ void VRSettingsPage::BuildPage()
       }));
 
    AddItem(std::make_unique<InGameUIItem>(InGameUIItem::LabelType::Header, "Miscellaneous Settings"s));
+
+   AddItem(std::make_unique<InGameUIItem>( //
+      Settings::m_propPlayerVR_EnableTableRoom, //
+      [this]() { return m_enableTableRoom; }, //
+      [this](bool v) { m_enableTableRoom = v; }));
 
    AddItem(std::make_unique<InGameUIItem>( //
       Settings::m_propPlayerVR_LockFeetToGround, //

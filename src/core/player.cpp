@@ -1,6 +1,7 @@
 // license:GPLv3+
 
 #include "core/stdafx.h"
+#include "core/VRRoomScript.h"
 
 #include <iomanip>
 #include <ctime>
@@ -1098,7 +1099,27 @@ Player::Player(PinTable *const table, const PlayMode playMode)
       m_scriptInterpreter->SetScriptErrorHandler([this](ScriptInterpreter::ErrorType type, int line, int column, const string &description, const vector<string> &stackDump)
          { OnScriptError(type, line, column, description, stackDump); });
       m_scriptInterpreter->Start(m_ptable);
-      m_scriptInterpreter->Evaluate(m_pluginAPI.ApplyScriptCOMObjectOverrides(table->m_script_text), false);
+      string script = table->m_script_text;
+      if (IsVR() && table->m_settings.GetPlayerVR_EnableTableRoom())
+      {
+         if (const string change = VRRoomScript::Enable(script); !change.empty())
+         {
+            PLOGI << "VR cabinet and room of the table enabled in its script: " << change;
+         }
+         else if (const string lower = lowerCase(script); lower.find("renderingmode") == string::npos)
+         {
+            // Helps to support the scripts written in another way
+            std::istringstream lines(script);
+            int count = 0;
+            for (string line; count < 5 && std::getline(lines, line);)
+               if (const string text = lowerCase(line); (text.find("vrroom") != string::npos || text.find("vr_room") != string::npos) && text.find('=') != string::npos)
+               {
+                  PLOGI << "VR room option of the table left as it is: " << line.substr(0, 200);
+                  count++;
+               }
+         }
+      }
+      m_scriptInterpreter->Evaluate(m_pluginAPI.ApplyScriptCOMObjectOverrides(script), false);
 
       // Fire Init event for table object itself and all table parts, also fire Animate event of parts having it, since initial setup is considered as the initial animation event
       m_ptable->FireVoidEvent(DISPID_GameEvents_Init);

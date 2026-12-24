@@ -240,6 +240,14 @@ void InGameUIPage::AdjustItem(float direction, bool isInitialPress)
       return;
    const auto& item = m_items[m_selectedItem];
    const uint32_t now = msec();
+   if (isInitialPress && item->m_type == InGameUIItem::Type::Property
+      && (item->m_property->m_type == VPX::Properties::PropertyDef::Type::Enum || item->m_property->m_type == VPX::Properties::PropertyDef::Type::Bool))
+   {
+      // Ignore bounces, which would skip a choice
+      if (m_pressedItemLabel == item->m_label && now - m_lastChoiceMs < 200)
+         return;
+      m_lastChoiceMs = now;
+   }
    if (isInitialPress)
    {
       m_pressedItemLabel = item->m_label;

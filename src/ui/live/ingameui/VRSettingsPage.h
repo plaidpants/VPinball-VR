@@ -23,6 +23,7 @@ private:
    };
    rgb m_arColorKey;
    unsigned int m_notifId = 0;
+   bool m_enableTableRoom = true;
 };
 
 }

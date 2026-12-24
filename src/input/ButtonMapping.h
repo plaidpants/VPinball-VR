@@ -102,10 +102,13 @@ public:
 
    void SetAxisPosition(float position)
    {
+      // Once pressed, buttons triggered at the end of the course of a stick are only released when it has clearly moved back. Otherwise, the small variations
+      // of a stick held near its threshold would be seen as repeated presses.
+      const float threshold = (m_isPressed && fabsf(m_axisThreshold) >= 0.8f) ? m_axisThreshold * static_cast<float>(2. / 3.) : m_axisThreshold;
       if (m_isAxisReversed)
-         SetPressed(position <= m_axisThreshold);
+         SetPressed(m_axisThreshold <= 0.f ? position <= threshold : position <= m_axisThreshold);
       else
-         SetPressed(position >= m_axisThreshold);
+         SetPressed(m_axisThreshold >= 0.f ? position >= threshold : position >= m_axisThreshold);
    }
 
    void SetPressed(bool pressed)

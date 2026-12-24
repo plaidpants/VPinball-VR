@@ -13,11 +13,15 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import org.vpinball.app.R
+import org.vpinball.app.download.DownloadState
+import org.vpinball.app.download.TableDownloadQueue
 import org.vpinball.app.ui.theme.VPinballTheme
 
 @Composable
@@ -27,6 +31,9 @@ fun ImportTableDropdownMenu(
     onFiles: () -> Unit,
     onDownloadFromArchive: () -> Unit = {},
 ) {
+    val downloads by TableDownloadQueue.queue.collectAsState()
+    val remaining = downloads.count { it.state != DownloadState.READY && it.state != DownloadState.FAILED }
+
     DropdownMenu(expanded = expanded, onDismissRequest = onDismissRequest) {
         Text(
             text = "Import from...",
@@ -60,7 +67,7 @@ fun ImportTableDropdownMenu(
         HorizontalDivider()
 
         DropdownMenuItem(
-            text = { Text(text = "Download from Archive.org", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface) },
+            text = { Text(text = if (remaining > 0) "Download from Archive.org ($remaining left)" else "Download from Archive.org", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface) },
             onClick = onDownloadFromArchive,
         )
     }

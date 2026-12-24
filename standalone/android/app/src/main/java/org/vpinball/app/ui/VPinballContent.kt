@@ -4,6 +4,7 @@ import android.content.Intent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -13,7 +14,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import java.io.File
 import org.vpinball.app.CodeLanguage
+import org.vpinball.app.VPinballManager
 import org.vpinball.app.VPinballModel
+import org.vpinball.app.download.TableDownloadQueue
 import org.vpinball.app.ui.screens.common.CodeWebViewDialog
 import org.vpinball.app.ui.screens.landing.LandingScreen
 import org.vpinball.app.ui.screens.landing.TableDownloaderScreen
@@ -32,6 +35,7 @@ fun VPinballContent(viewModel: VPinballModel = koinActivityViewModel()) {
         if (viewModel.showSplash) {
             SplashScreen()
         } else {
+            LaunchedEffect(Unit) { VPinballManager.whenReady { TableDownloadQueue.resume() } }
             Box(modifier = Modifier.fillMaxSize()) {
                 LandingScreen(
                     onViewFile = { file -> codeFile = file },

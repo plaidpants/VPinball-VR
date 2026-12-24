@@ -5,6 +5,7 @@ import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.startKoin
 import org.libsdl.app.SDL
 import org.vpinball.app.di.appModule
+import org.vpinball.app.download.TableDownloadQueue
 
 class MainApplication : Application() {
     override fun onCreate() {
@@ -21,6 +22,7 @@ class MainApplication : Application() {
         SDL.initialize()
 
         VPinballManager.initialize(this)
+        TableDownloadQueue.initialize(this)
     }
 
     private fun loadNativeLibraries() {

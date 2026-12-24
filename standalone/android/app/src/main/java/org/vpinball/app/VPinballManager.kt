@@ -31,7 +31,7 @@ object VPinballManager : KoinComponent {
     private lateinit var cacheDir: File
     private lateinit var displaySize: Size
 
-    private var playerActivity: VPinballPlayerActivity? = null
+    @Volatile private var playerActivity: VPinballPlayerActivity? = null
     private var mainActivity: VPinballActivity? = null
 
     private var lastProgressEvent: VPinballEvent? = null
@@ -218,6 +218,9 @@ object VPinballManager : KoinComponent {
             }
         }
     }
+
+    /** True from the moment a table starts loading until it is closed. */
+    fun isGameActive(): Boolean = playerActivity != null || mainActivity?.viewModel?.let { it.isPlaying || it.activeTable != null } == true
 
     fun getDisplaySize(): Size {
         return displaySize

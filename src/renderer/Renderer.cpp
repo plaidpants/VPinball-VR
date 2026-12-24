@@ -1622,6 +1622,11 @@ void Renderer::DrawBulbLightBuffer()
       blurPass1->m_areaOfInterest.z = renderPass->m_areaOfInterest.z + margin;
       blurPass1->m_areaOfInterest.w = renderPass->m_areaOfInterest.w + margin;
       blurPass2->m_areaOfInterest = blurPass1->m_areaOfInterest;
+      // The vertical pass also reads above and below its area, so the horizontal one must fill these pixels, otherwise undefined content is spread
+      // over the lights (this was hidden when bloom used the same temporary buffer, as it entirely filled it on each frame)
+      const float kernelMargin = 2.f * 11.f / static_cast<float>(GetBloomTmpBufferTexture()->GetHeight()); // 19x19 kernel reads up to 9.3 pixels away
+      blurPass1->m_areaOfInterest.y -= kernelMargin;
+      blurPass1->m_areaOfInterest.w += kernelMargin;
    }
 
    // Restore state and render target
@@ -2857,9 +2862,9 @@ RenderTarget* Renderer::ApplySharpening(RenderTarget* renderedRT, RenderTarget* 
    return outputRT;
 }
 
-RenderTarget* Renderer::ApplyUpscaling(RenderTarget* renderedRT, RenderTarget* outputBackBuffer)
+RenderTarget* Renderer::ApplyUpscaling(RenderTarget* renderedRT, RenderTarget* outputBackBuffer, const bool isEnlarging)
 {
-   if (m_renderWidth >= GetBackBufferTexture()->GetWidth())
+   if (!isEnlarging && m_renderWidth >= GetBackBufferTexture()->GetWidth())
       return renderedRT;
 
    // TODO add AMD FidelityFX Super Resolution (FSR) support
@@ -3190,6 +3195,10 @@ void Renderer::RenderFrame()
    const bool hasStereoPass = m_stereo3Denabled && (m_stereo3D != STEREO_OFF);
    #endif
 
+   // When rendering at a lower resolution, antialiasing must be applied before enlarging the image: filters expect output pixels to match the ones
+   // they read, and leave dotted edges otherwise. The stereo pass (mixed reality) already does it by itself
+   const bool hasEnlargePass = m_stereo3D == STEREO_VR && (hasAntialiasPass || hasSharpenPass) && !hasStereoPass && !hasUpscalerPass && m_renderWidth > GetBackBufferTexture()->GetWidth();
+
    // Perform color grade LUT / dither / tonemapping, also applying bloom and AO
    RenderTarget* const tonemapRT
       = ApplyTonemapping(renderedRT, (hasAntialiasPass || hasSharpenPass || hasStereoPass || hasUpscalerPass) ? GetPostProcessRenderTarget1() : m_renderDevice->GetOutputBackBuffer());
@@ -3198,13 +3207,13 @@ void Renderer::RenderFrame()
    renderedRT = ApplyBallMotionBlur(renderedRT, tonemapRT);
 
    // Perform post processed anti aliasing
-   renderedRT = ApplyPostProcessedAntialiasing(renderedRT, (hasSharpenPass || hasStereoPass || hasUpscalerPass) ? nullptr : m_renderDevice->GetOutputBackBuffer());
+   renderedRT = ApplyPostProcessedAntialiasing(renderedRT, (hasSharpenPass || hasStereoPass || hasUpscalerPass || hasEnlargePass) ? nullptr : m_renderDevice->GetOutputBackBuffer());
 
    // Performs sharpening
-   renderedRT = ApplySharpening(renderedRT, (hasStereoPass || hasUpscalerPass) ? nullptr : m_renderDevice->GetOutputBackBuffer());
+   renderedRT = ApplySharpening(renderedRT, (hasStereoPass || hasUpscalerPass || hasEnlargePass) ? nullptr : m_renderDevice->GetOutputBackBuffer());
 
    // Upscale: When using downscaled backbuffer (for performance reason), upscaling is done after postprocessing
-   renderedRT = ApplyUpscaling(renderedRT, hasStereoPass ? nullptr : m_renderDevice->GetOutputBackBuffer());
+   renderedRT = ApplyUpscaling(renderedRT, hasStereoPass ? nullptr : m_renderDevice->GetOutputBackBuffer(), hasEnlargePass);
 
    // If using OpenVR, render LiveUI before pushing eyes to headset
    // If using 3D TV stereo mode, render LiveUI before stereo as it must be duplicated per view to be correct

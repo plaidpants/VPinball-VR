@@ -51,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -331,7 +332,8 @@ fun LandingScreen(
     ) { padding ->
         BoxWithConstraints(modifier = Modifier.padding(padding).fillMaxSize()) {
             val searchBarAllowance = 24.dp
-            val chipsHeight = if (availableTags.size > 1) tableFilterChipsHeight else 0.dp
+            var measuredChipsHeight by remember { mutableStateOf(48.dp) } // Depends on the number of lines they need
+            val chipsHeight = if (availableTags.size > 1) measuredChipsHeight else 0.dp
             val stableAvailableHeight = (this.maxHeight - maxSearchBarHeight - chipsHeight - searchBarAllowance).coerceAtLeast(60.dp)
             Column(modifier = Modifier.fillMaxWidth()) {
                 WithVrKeyboard {
@@ -351,7 +353,12 @@ fun LandingScreen(
                 }
 
                 if (availableTags.size > 1) {
-                    TableFilterChips(available = availableTags, selected = filter.tags, onToggle = { viewModel.toggleTag(it) })
+                    TableFilterChips(
+                        available = availableTags,
+                        selected = filter.tags,
+                        onToggle = { viewModel.toggleTag(it) },
+                        modifier = Modifier.onSizeChanged { measuredChipsHeight = with(density) { it.height.toDp() } },
+                    )
                 }
 
                 if (tables.isEmpty()) {

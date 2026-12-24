@@ -2,17 +2,16 @@ package org.vpinball.app.ui.screens.landing
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
@@ -20,9 +19,11 @@ import androidx.compose.foundation.text.input.delete
 import androidx.compose.foundation.text.input.placeCursorAtEnd
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -38,29 +39,29 @@ import org.vpinball.app.ui.theme.DarkBlack
 import org.vpinball.app.ui.theme.DarkGrey
 import org.vpinball.app.ui.theme.VpxRed
 
-val tableFilterChipsHeight = 48.dp
-
 /** Quick filters: VR, manufacturers and decades. Only the ones matching at least one table are given in [available]. */
 @Composable
 fun TableFilterChips(available: List<Pair<TableTag, Int>>, selected: Set<TableTag>, onToggle: (TableTag) -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier.fillMaxWidth().height(tableFilterChipsHeight).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        available.forEach { (tag, count) ->
-            FilterChip(
-                selected = tag in selected,
-                onClick = { onToggle(tag) },
-                label = { Text("${tag.label}  $count") },
-                colors =
-                    FilterChipDefaults.filterChipColors(
-                        containerColor = Color.DarkBlack,
-                        labelColor = Color.LightGray,
-                        selectedContainerColor = Color.VpxRed,
-                        selectedLabelColor = Color.White,
-                    ),
-            )
+    // On several lines rather than scrolling sideways, which is impractical with a VR controller and hides the last ones
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
+        FlowRow(
+            modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            available.forEach { (tag, count) ->
+                FilterChip(
+                    selected = tag in selected,
+                    onClick = { onToggle(tag) },
+                    label = { Text("${tag.label}  $count", maxLines = 1) },
+                    colors =
+                        FilterChipDefaults.filterChipColors(
+                            containerColor = Color.DarkBlack,
+                            labelColor = Color.LightGray,
+                            selectedContainerColor = Color.VpxRed,
+                            selectedLabelColor = Color.White,
+                        ),
+                )
+            }
         }
     }
 }

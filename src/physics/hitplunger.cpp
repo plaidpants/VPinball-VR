@@ -308,7 +308,8 @@ void PlungerMoverObject::UpdateVelocities()
       if ((m_autoFireTimerInputStateSlot != -1) && (m_autoFireTimer == 0))
          g_pplayer->m_pininput.GetInputActions()[g_pplayer->m_pininput.GetLaunchBallActionId()]->SetDirectState(m_autoFireTimerInputStateSlot, false);
    }
-   else if (isMech && autoPlunger && g_pplayer->m_pininput.m_plungerHandler->GetRawVelocity() * VPUTOM(INCHESTOVPU(3.f)) < -1.f)
+   else if (isMech && autoPlunger
+      && (g_pplayer->m_pininput.m_plungerHandler->GetRawVelocity() * VPUTOM(INCHESTOVPU(3.f)) < -1.f || g_pplayer->m_pininput.m_plungerHandler->IsStickReleased()))
    {
       // Release motion detected in Auto Plunger mode.
       //
@@ -363,6 +364,7 @@ void PlungerMoverObject::UpdateVelocities()
       if (m_autoFireTimerInputStateSlot < 0)
          m_autoFireTimerInputStateSlot = g_pplayer->m_pininput.GetInputActions()[g_pplayer->m_pininput.GetLaunchBallActionId()]->NewDirectStateSlot();
       g_pplayer->m_pininput.GetInputActions()[g_pplayer->m_pininput.GetLaunchBallActionId()]->SetDirectState(m_autoFireTimerInputStateSlot, true);
+      PLOGI << "Automatic plunger launched by " << (g_pplayer->m_pininput.m_plungerHandler->IsStickReleased() ? "thumbstick release" : "plunger speed");
       m_autoFireTimer = 101; // start the timer to send the corresponding KeyUp in 100ms
    }
    else if (m_pullForce != 0.0f)
@@ -449,22 +451,37 @@ void PlungerMoverObject::UpdateVelocities()
       const float target = autoPlunger ? m_restPos : mech;
       const float dx = target - pos;
 
-      // Model the software plunger as though it were connected to the mechanical plunger by a spring with spring constant 'mech
-      // strength'.  The force from a stretched spring is -kx (spring constant times displacement); in this case, the displacement
-      // is the distance between the physical and virtual plunger tip positions ('error').  The force from an acceleration is ma,
-      // so the acceleration from the spring force is -kx/m.  Apply this acceleration to the current plunger speed.  While we're
-      // at it, apply some damping to the current speed to simulate friction.
-      //
-      // Old versions applied a 1/13 adjustment factor, which appears to have been empirically chosen to get the speed in the right range.
-      //
-      // The 'dt' factor represents the amount of time that we're applying this acceleration.  This is in "VP 9 physics frame" units, where
-      // 1.0 equals the amount of real time in one VP 9 physics frame. The other normalization factors were originally chosen for VP 9
-      // timing, so we need to adjust for the new VP 10 time base.  VP 10 runs physics frames at roughly 10x the rate of VP 9, so the time
-      // per frame is about 1/10 the VP 9 time.
-      constexpr float plungerFriction = 0.95f;
-      constexpr float dt = 0.1f; // 1ms in VPT
-      m_speed *= plungerFriction;
-      m_speed += dt * m_plunger->m_d.m_mechStrength * dx * m_frameLen / (m_mass * 13.0f);
+      // If a release motion is under way on the mechanical plunger, drive the simulated plunger to the target
+      // position at the model launch speed instead of relying on the 'mech strength' spring.  The hit velocity
+      // estimate only stays valid for a short time after the release (~100ms), and with a weak spring the tip
+      // would reach the ball too late (or too slowly) for the launch impulse to be applied.  Driving the tip at
+      // the launch speed also makes the fallback impulse (m_speed) consistent with the hit velocity model, and
+      // lets the tip overshoot its target and bounce back like a real released plunger once it gets there.
+      const float hitVelocity = g_pplayer->m_pininput.m_plungerHandler->GetHitVelocity(m_restPos);
+      if (hitVelocity < 0.f && dx < 0.f)
+      {
+         // Drive at the launch speed, using the same conversion as the ball hit impulse
+         m_speed = hitVelocity * m_frameLen * (m_plunger->m_d.m_speedFire / 100.f) / m_mass;
+      }
+      else
+      {
+         // Model the software plunger as though it were connected to the mechanical plunger by a spring with spring constant 'mech
+         // strength'.  The force from a stretched spring is -kx (spring constant times displacement); in this case, the displacement
+         // is the distance between the physical and virtual plunger tip positions ('error').  The force from an acceleration is ma,
+         // so the acceleration from the spring force is -kx/m.  Apply this acceleration to the current plunger speed.  While we're
+         // at it, apply some damping to the current speed to simulate friction.
+         //
+         // Old versions applied a 1/13 adjustment factor, which appears to have been empirically chosen to get the speed in the right range.
+         //
+         // The 'dt' factor represents the amount of time that we're applying this acceleration.  This is in "VP 9 physics frame" units, where
+         // 1.0 equals the amount of real time in one VP 9 physics frame. The other normalization factors were originally chosen for VP 9
+         // timing, so we need to adjust for the new VP 10 time base.  VP 10 runs physics frames at roughly 10x the rate of VP 9, so the time
+         // per frame is about 1/10 the VP 9 time.
+         constexpr float plungerFriction = 0.95f;
+         constexpr float dt = 0.1f; // 1ms in VPT
+         m_speed *= plungerFriction;
+         m_speed += dt * m_plunger->m_d.m_mechStrength * dx * m_frameLen / (m_mass * 13.0f);
+      }
 
       // add any reverse impulse to the result
       m_speed += m_reverseImpulse;
@@ -632,9 +649,22 @@ float HitPlunger::HitTest(const BallS& ball, const float dtime, CollisionEvent& 
    // apply the momentum transfer ratio
    const float impulse = impulseSpeed * xferRatio;
 
+   // A hit on the moving bits is only worth reporting if Collide() will act on it. Collide() measures the closing speed against the tip's hit
+   // velocity (plunger speed scaled by momentum transfer / ball mass), while the test above uses the full plunger speed. For a heavy ball the
+   // two disagree: the tip looks like it is closing, Collide() sees a receding ball and returns, and the same zero-time hit is found again on
+   // every iteration. That no-op hit then wins the tie against the playfield, whose collision never runs, and the ball sinks through it.
+   const auto collideActs = [&](const CollisionEvent& c) {
+      const float dot = (ball.m_vel.x - 0.f) * c.m_hitnormal.x + (ball.m_vel.y - impulse) * c.m_hitnormal.y;
+#ifdef C_EMBEDDED
+      return dot < -C_LOWNORMVEL || (dot <= C_LOWNORMVEL && c.m_hitdistance < -C_EMBEDDED);
+#else
+      return dot < -C_LOWNORMVEL;
+#endif
+   };
+
    // check the moving bits
    newtime = m_plungerMover.m_linesegEnd.HitTest(ball_tmp, hittime, ce);
-   if (newtime >= 0.f && newtime <= hittime)
+   if (newtime >= 0.f && newtime <= hittime && collideActs(ce))
    {
       hit = true;
       hittime = newtime;
@@ -646,7 +676,7 @@ float HitPlunger::HitTest(const BallS& ball, const float dtime, CollisionEvent& 
    for (int i = 0; i < 2; i++)
    {
       newtime = m_plungerMover.m_jointEnd[i].HitTest(ball_tmp, hittime, ce);
-      if (newtime >= 0.f && newtime <= hittime)
+      if (newtime >= 0.f && newtime <= hittime && collideActs(ce))
       {
          hit = true;
          hittime = newtime;

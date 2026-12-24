@@ -40,7 +40,7 @@ void PlungerHandler::StepOneMillisecond()
    {
       if (sensor->IsActive())
       {
-         m_position = sensor->GetPosition();
+         m_position = sensor->GetRawPosition();
          m_rawVelocity = sensor->GetRawVelocity();
          break;
       }
@@ -77,6 +77,11 @@ float PlungerHandler::GetPosition(float restPos) const
    //  1 maps to 1
    assert(restPos >= 0.f && restPos <= 1.f);
    return saturate(lerp(restPos, 1.f, m_position));
+}
+
+bool PlungerHandler::IsStickReleased() const
+{
+   return std::ranges::any_of(m_sensors, [](const std::unique_ptr<PlungerSensor>& sensor) { return sensor->IsStickReleased(); });
 }
 
 bool PlungerHandler::IsPullBackandRetract() const { return m_isPullBackAndRetract; }
@@ -201,6 +206,7 @@ PlungerSensor::PlungerSensor(InputManager* inputManager)
    , m_velocitySensor(std::make_unique<PhysicsSensor>(inputManager, "Plunger velocity sensor mapping", SensorMapping::Type::Velocity))
    , m_emaPosition(0.004f) // Time constant adjusted for default USB acquisition period of 125Hz and limited latency
    , m_emaVelocity(0.004f)
+   , m_inputManager(inputManager)
 {
    PlungerKalmanFilter::Config config;
 
@@ -243,6 +249,8 @@ void PlungerSensor::StepOneMillisecond()
 
    if (!m_positionSensor->IsMapped())
       return;
+
+   UpdateStickRelease();
 
    // Detect rest state
    if (fabs(m_positionSensor->GetValue()) < 0.01f)
@@ -299,6 +307,26 @@ void PlungerSensor::StepOneMillisecond()
    }
 }
 
+// A thumbstick needs 40 to 120 ms to come back when it is let go, while a real plunger is much faster. When only considering the speed,
+// this makes the release to be missed depending on how far it was pulled and on the timing of the acquisition (once per frame in VR).
+// So also detect that the stick was pulled by at least a half then came back to its center in less than 150ms.
+void PlungerSensor::UpdateStickRelease()
+{
+   if (m_stickReleaseTimer > 0)
+      m_stickReleaseTimer--;
+   const InputManager::DeviceType deviceType = m_inputManager->GetDeviceType(m_positionSensor->GetMapping().GetDeviceId());
+   if (deviceType != InputManager::DeviceType::VRController)
+      return;
+   const float position = m_positionSensor->GetValue();
+   if (position < 0.1f && *std::max_element(m_stickHistory.begin(), m_stickHistory.end()) >= 0.5f)
+   {
+      m_stickReleaseTimer = 20; // Shorter than the launch button press it triggers, to be used only once
+      m_stickHistory.fill(0.f);
+   }
+   m_stickHistory[m_stickHistoryPos] = position;
+   m_stickHistoryPos = (m_stickHistoryPos + 1) % static_cast<int>(m_stickHistory.size());
+}
+
 // Hit velocity evaluation
 //
 // The position state estimator allows to derive a continuous velocity, but we are only interested by the velocity when the plunger
@@ -339,14 +367,19 @@ float PlungerSensor::GetHitVelocity(float restPos) const
       // . the actual hit position that we guess to be at the park position
       // So we figure the release speed as a fraction of the fire speed property, linearly proportional to the starting distance.
       // The 100/13 factor is a magic conversion factor that matches what is used for keyboard driven plunger.
-      const float releaseApex = *std::max_element(m_prevPosition.begin(), m_prevPosition.end());
-      const float hitSpeed = -max(0.f, releaseApex - restPos) * 100.f / 13.0f;
 
-      // If the plunger is not far enough from the release apex, then we're not in a fire situation
-      const float currentPos = clamp(lerp(restPos, 1.f, GetPosition()), 0.f, 1.f);
-      if (currentPos > releaseApex - 0.1f)
+      // Apex of the pull, in sensor units (p.u.: 0 = rest, +1 = fully retracted)
+      const float releaseApexPu = *std::max_element(m_prevPosition.begin(), m_prevPosition.end());
+
+      // If the plunger is not far enough from the release apex (evaluated in p.u.), then we're not in a fire situation
+      if (GetRawPosition() > releaseApexPu - 0.1f)
          return 0.f;
 
-      return hitSpeed;
+      // Pull distance in t.u.: the apex mapped to table space is lerp(restPos, 1, releaseApexPu)
+      // (same form as Fire()'s dx = startPos - m_restPos)
+      const float dx = lerp(restPos, 1.f, releaseApexPu) - restPos; // t.u.
+
+      // Impact speed in t.u./s under the spring launch model
+      return -max(0.f, dx) * (100.f / 13.f);
    }
 }

@@ -88,6 +88,7 @@ public:
 
    void FlipY();
    bool Save(const std::filesystem::path& filepath) const;
+   string GetPreview(const unsigned int maxWidth) const; // Small JPEG version, base64 encoded (8 bits RGB formats only)
 
    unsigned int width() const  { return m_width; }
    unsigned int height() const { return m_height; }

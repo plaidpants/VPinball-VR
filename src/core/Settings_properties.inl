@@ -265,6 +265,8 @@ PropBool(PlayerVR, ShrinkPreview, "Shrink preview"s, "Shrink VR preview"s, false
 PropBool(PlayerVR, AddBackglass, "Add Backglass"s, "Add a default backglass display to the scene"s, false);
 PropBool(PlayerVR, BlockStartDuringPlay, "Block Start During Play"s, "Ignore short Start presses while a ball is moving (hold Start for 1 second to confirm), to avoid adding players by accident"s, true);
 PropBool(PlayerVR, HideRoom, "Hide VR Room"s, "Hide the VR room of the table, keeping only the machine (always hidden in mixed reality)"s, false);
+PropEnum(PlayerVR, RoomLight, "Room Light"s, "Light the table with 2 lamps above it, as in a lit room, in addition to its own lights. It only fills what is missing: tables which are already well lit do not change"s, int, 1, "Off"s, "In mixed reality"s, "Always"s);
+PropFloat(PlayerVR, RoomLightLevel, "Room Light Level"s, "Brightness of the room light. Raise it if the table looks darker than your room"s, 0.f, 4.f, 1.f);
 PropBool(PlayerVR, DesktopBackdropBackglass, "Backglass from Desktop Backdrop"s, "For tables not designed for VR, show a backglass rebuilt from the desktop backdrop (art and EM score reels)"s, true);
 PropFloatDyn(PlayerVR, ControllerCabYOffset, "Cabinet Y Offset"s, "Y offset to apply when using controller view centering"s, -150.f, 50.f, 0.f);
 PropFloatDyn(PlayerVR, ControllerLockbarScale, "Lockbar size ratio"s, "Lockbar size ratio to apply when using controller view centering"s, 0.5f, 2.0f, 1.f);

@@ -105,6 +105,26 @@ void VRSettingsPage::BuildPage()
       [this]() { return m_player->m_renderer->m_vrApplyColorKey; }, //
       [this](bool v) { m_player->m_renderer->m_vrApplyColorKey = v; }));
 
+   AddItem(std::make_unique<InGameUIItem>(InGameUIItem::LabelType::Header, "Lighting"s));
+
+   AddItem(std::make_unique<InGameUIItem>( //
+      Settings::m_propPlayerVR_RoomLight, //
+      [this]() { return static_cast<int>(m_player->m_renderer->m_roomLight.m_mode); }, //
+      [this](int, int v)
+      {
+         m_player->m_renderer->m_roomLight.m_mode = static_cast<Renderer::RoomLight::Mode>(v);
+         m_player->m_renderer->MarkShaderDirty();
+      }));
+
+   AddItem(std::make_unique<InGameUIItem>( //
+      Settings::m_propPlayerVR_RoomLightLevel, 100.f, "%4.0f %%"s, //
+      [this]() { return m_player->m_renderer->m_roomLight.m_level; }, //
+      [this](float, float v)
+      {
+         m_player->m_renderer->m_roomLight.m_level = v;
+         m_player->m_renderer->MarkShaderDirty();
+      }));
+
    AddItem(std::make_unique<InGameUIItem>(InGameUIItem::LabelType::Header, "Miscellaneous Settings"s));
 
    AddItem(std::make_unique<InGameUIItem>( //

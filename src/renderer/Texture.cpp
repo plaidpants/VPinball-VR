@@ -505,6 +505,58 @@ void BaseTexture::FlipY()
    m_aliases.clear();
 }
 
+string BaseTexture::GetPreview(const unsigned int maxWidth) const
+{
+   string result;
+#ifdef __STANDALONE__
+   if (m_format != SRGB && m_format != SRGBA && m_format != RGB && m_format != RGBA)
+      return result;
+   const unsigned int bpp = HasAlpha() ? 4 : 3;
+   const unsigned int n = max(1u, (m_width + maxWidth - 1) / maxWidth), w = m_width / n, h = m_height / n;
+   const std::shared_ptr<BaseTexture> preview = (w > 0 && h > 0) ? Create(w, h, SRGB) : nullptr;
+   if (preview == nullptr)
+      return result;
+   uint8_t* dst = preview->m_data;
+   for (unsigned int y = 0; y < h; y++)
+      for (unsigned int x = 0; x < w; x++, dst += 3)
+      {
+         unsigned int sum[3] = { 0, 0, 0 };
+         for (unsigned int j = 0; j < n; j++)
+         {
+            const uint8_t* src = m_data + (static_cast<size_t>(y * n + j) * m_width + x * n) * bpp;
+            for (unsigned int i = 0; i < n; i++, src += bpp)
+               for (unsigned int c = 0; c < 3; c++)
+                  sum[c] += src[c];
+         }
+         for (unsigned int c = 0; c < 3; c++)
+            dst[c] = static_cast<uint8_t>(sum[c] / (n * n));
+      }
+   SDL_Surface* const surface = preview->ToSDLSurface();
+   if (surface == nullptr)
+      return result;
+   if (SDL_IOStream* const io = SDL_IOFromDynamicMem(); io)
+   {
+      if (IMG_SaveJPG_IO(surface, io, false, 60))
+      {
+         const size_t size = static_cast<size_t>(max(static_cast<Sint64>(0), SDL_GetIOSize(io)));
+         const uint8_t* const data = static_cast<const uint8_t*>(SDL_GetPointerProperty(SDL_GetIOProperties(io), SDL_PROP_IOSTREAM_DYNAMIC_MEMORY_POINTER, nullptr));
+         static constexpr char digits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+         for (size_t i = 0; data && i < size; i += 3)
+         {
+            const uint32_t v = (static_cast<uint32_t>(data[i]) << 16) | (i + 1 < size ? static_cast<uint32_t>(data[i + 1]) << 8 : 0u) | (i + 2 < size ? data[i + 2] : 0u);
+            result += digits[v >> 18];
+            result += digits[(v >> 12) & 63];
+            result += i + 1 < size ? digits[(v >> 6) & 63] : '=';
+            result += i + 2 < size ? digits[v & 63] : '=';
+         }
+      }
+      SDL_CloseIO(io);
+   }
+   SDL_DestroySurface(surface);
+#endif
+   return result;
+}
+
 bool BaseTexture::Save(const std::filesystem::path& filepath) const
 {
    if ((m_format != SRGBA) && (m_format != SRGB))

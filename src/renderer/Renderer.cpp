@@ -190,6 +190,8 @@ Renderer::Renderer(PinTable* const table, VPX::Window* wnd, VideoSyncMode& syncM
    // Initialize shaders
    SetupRenderSizeUniforms();
    DisableBallLighting(m_table->m_settings.GetPlayer_DisableLightingForBalls());
+   m_roomLight.m_mode = static_cast<RoomLight::Mode>(m_table->m_settings.GetPlayerVR_RoomLight());
+   m_roomLight.m_level = m_table->m_settings.GetPlayerVR_RoomLightLevel();
 
    // alloc bloom tex at 1/4 x 1/4 res (allows for simple HQ downscale of clipped input while saving memory)
    m_pBloomBufferTexture = new RenderTarget(m_renderDevice, 
@@ -232,6 +234,25 @@ Renderer::Renderer(PinTable* const table, VPX::Window* wnd, VideoSyncMode& syncM
    #if defined (ENABLE_DX9) || defined(__OPENGLES__) || defined(__APPLE__) || (defined(__ANDROID__) && defined(ENABLE_XR))
       m_envRadianceTexture = EnvmapPrecalc(envTex, envTexWidth, envTexHeight);
       m_renderDevice->m_texMan.SetDirty(m_envRadianceTexture.get());
+      {
+         // First row is the light received from straight above
+         const unsigned int w = m_envRadianceTexture->width();
+         double sum = 0.;
+         for (unsigned int x = 0; x < w; x++)
+         {
+            float rgb[3] = { 1.f, 1.f, 1.f };
+            for (unsigned int c = 0; c < 3; c++)
+               switch (m_envRadianceTexture->m_format)
+               {
+               case BaseTexture::RGB_FP32: rgb[c] = static_cast<const float*>(m_envRadianceTexture->datac())[x * 3 + c]; break;
+               case BaseTexture::RGB_FP16: rgb[c] = half2float(static_cast<const unsigned short*>(m_envRadianceTexture->datac())[x * 3 + c]); break;
+               case BaseTexture::SRGB: rgb[c] = InvsRGB(static_cast<float>(static_cast<const uint8_t*>(m_envRadianceTexture->datac())[x * 3 + c]) * static_cast<float>(1. / 255.)); break;
+               default: break;
+               }
+            sum += 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+         }
+         m_envIrradiance = static_cast<float>(sum / w);
+      }
       m_renderDevice->m_basicShader->SetTexture(ShaderUniform::tex_diffuse_env, m_envRadianceTexture.get());
       m_renderDevice->m_ballShader->SetTexture(ShaderUniform::tex_diffuse_env, m_envRadianceTexture.get());
    #else // Compute radiance on the GPU
@@ -1118,9 +1139,12 @@ Vertex2D Renderer::BackdropToClip(const Vertex2D& pos) const
 
 void Renderer::SetupShaders()
 {
-   if (!m_shaderDirty)
+   const bool isRoomLightOn = m_stereo3D == STEREO_VR && m_roomLight.m_level > 0.f
+      && (m_roomLight.m_mode == RoomLight::Mode::Always || (m_roomLight.m_mode == RoomLight::Mode::MixedReality && m_vrApplyColorKey));
+   if (!m_shaderDirty && isRoomLightOn == m_isRoomLightOn)
       return;
    m_shaderDirty = false;
+   m_isRoomLightOn = isRoomLightOn;
 
    const vec4 envEmissionScale_TexWidth(m_table->m_envEmissionScale * m_sceneLighting.GetGlobalEmissionScale(),
       static_cast<float>(m_envSampler->GetHeight()) /*+m_envSampler.m_width)*0.5f*/, 0.f, 0.f); //!! dto.
@@ -1161,6 +1185,34 @@ void Renderer::SetupShaders()
       memcpy(&lightPos[i], &m_table->m_Light[i].pos, sizeof(float) * 3);
       memcpy(&lightEmission[i], &emission, sizeof(float) * 3);
    }
+
+   // The table shader does not receive the range of the table lights (only the ball one does), which disables them: tables are only lit by their environment
+   // map and their own lamps, and are designed that way. So these 2 lights are free to be used as the lamps of the room, shining on the machine from above.
+   // Parts with baked lighting (lighting disabled) ignore them.
+   vec4 roomAmbientRange(0.f, 0.f, 0.f, 0.f);
+   if (m_isRoomLightOn)
+   {
+      const float tableLight = m_envIrradiance * envEmissionScale_TexWidth.x;
+      const float fill = max(0.f, 0.5f * m_roomLight.m_level - tableLight);
+      constexpr float ambientPart = 0.4f; // The remaining part comes from the lamps, which gives some shape to the parts
+      const float ambient = fill * ambientPart / static_cast<float>(MAX_LIGHT_SOURCES);
+      roomAmbientRange = vec4(ambient, ambient, ambient, 20000.f); // Far enough for the falloff to be the natural one
+      constexpr float lampHeight = 2500.f; // Around 1.3m above the playfield
+      for (unsigned int i = 0; i < MAX_LIGHT_SOURCES; ++i)
+      {
+         lightPos[i][2] = lampHeight;
+         for (unsigned int c = 0; c < 3; ++c)
+            lightEmission[i][c] = fill * (1.f - ambientPart) / static_cast<float>(MAX_LIGHT_SOURCES) * lampHeight * lampHeight;
+      }
+      PLOGI << "Room light: table light " << tableLight << " (environment " << m_envIrradiance << " x " << m_table->m_envEmissionScale << ", scene lighting "
+            << m_sceneLighting.GetGlobalEmissionScale() << "), adding " << fill;
+      // The ball also gets it, it is otherwise lit by its environment
+      m_renderDevice->m_ballShader->SetVector(ShaderUniform::cAmbient_LightRange, //
+         amb_lr.x * m_sceneLighting.GetGlobalEmissionScale() + ambient, //
+         amb_lr.y * m_sceneLighting.GetGlobalEmissionScale() + ambient, //
+         amb_lr.z * m_sceneLighting.GetGlobalEmissionScale() + ambient, m_table->m_lightRange);
+   }
+   m_renderDevice->m_basicShader->SetVector(ShaderUniform::cAmbient_LightRange, &roomAmbientRange);
 
    m_renderDevice->m_basicShader->SetFloat4v(ShaderUniform::basicLightPos, (vec4*)lightPos, MAX_LIGHT_SOURCES);
    m_renderDevice->m_basicShader->SetFloat4v(ShaderUniform::basicLightEmission, (vec4*)lightEmission, MAX_LIGHT_SOURCES);

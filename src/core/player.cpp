@@ -1117,6 +1117,10 @@ Player::Player(PinTable *const table, const PlayMode playMode)
       m_liveUI->PushNotification("This is a an early & unstable version of the Live Editor, only meant for testing.", 10000);
    }
 
+   // Done while loading, since this takes a moment
+   if (m_vrDesktopBackdropBackglass && m_vrDesktopBackdropBackglassEnabled)
+      BuildDesktopBackdropBackglass();
+
    m_progressDialog.SetProgress("Starting..."s, 100);
 
    if (m_renderer->IsUsingStaticPrepass())
@@ -2727,139 +2731,109 @@ void Player::OnAuxRendererChanged(const unsigned int msgId, void* userData, void
          { "VPX.DesktopBackdrop", "Desktop Backdrop", "Desktop backdrop image and EM reels of tables not designed for VR", me, RenderDesktopBackdrop });
 }
 
-// Desktop backdrops are screen overlays, often with the backglass split in a left and a right part along the screen borders, the middle being
-// left empty for the playfield view. Find this empty vertical band and the rows with content, to rebuild a backglass from them.
-static Player::DesktopBackdropLayout AnalyzeDesktopBackdrop(const Texture *const backdrop)
+// Rebuild the backglass picture from the images of the table, once (see BackdropComposer). A full backglass picture of the table is used when there
+// is one, otherwise the desktop backdrop, which must be cleaned up since it is a screen overlay leaving room for the playfield view.
+void Player::BuildDesktopBackdropBackglass()
 {
-   Player::DesktopBackdropLayout layout;
-   layout.analyzed = true;
-   layout.bottom = layout.height;
-   if (backdrop == nullptr)
-      return layout;
-   const std::shared_ptr<const BaseTexture> bitmap = backdrop->GetRawBitmap(false, 0);
-   if (bitmap == nullptr || bitmap->width() == 0 || bitmap->height() == 0)
-      return layout;
-   const unsigned int w = bitmap->width(), h = bitmap->height();
-   layout.width = static_cast<float>(w);
-   layout.height = static_cast<float>(h);
-   layout.bottom = layout.height;
-   const bool is8bits = bitmap->m_format == BaseTexture::SRGB || bitmap->m_format == BaseTexture::SRGBA || bitmap->m_format == BaseTexture::RGB || bitmap->m_format == BaseTexture::RGBA;
-   if (!is8bits)
-      return layout;
-   const unsigned int bpp = bitmap->pitch() / w;
-   const uint8_t *const data = static_cast<const uint8_t *>(bitmap->datac());
-   const auto luminance = [&](unsigned int x, unsigned int y)
+   m_vrBackdropReady = true;
+   m_vrBackdropLayout = BackdropComposer::Layout();
+   m_vrBackdropLayout.width = m_vrBackdropLayout.leftW = EDITOR_BG_WIDTH;
+   m_vrBackdropLayout.height = m_vrBackdropLayout.bottom = EDITOR_BG_HEIGHT;
+   m_vrBackdropLayout.contentW = static_cast<float>(EDITOR_BG_WIDTH);
+   m_vrBackdropLayout.contentH = static_cast<float>(EDITOR_BG_HEIGHT);
+
+   // Decode at full resolution: images used in game are usually limited to a smaller size, while only a part of this one ends up on the backglass
+   const auto decode = [](const Texture *const texture) -> std::shared_ptr<const BaseTexture>
    {
-      const uint8_t *const p = data + (size_t)y * bitmap->pitch() + (size_t)x * bpp;
-      return (static_cast<int>(p[0]) + static_cast<int>(p[1]) + static_cast<int>(p[2])) / 3;
+      std::shared_ptr<const BaseTexture> bitmap = BaseTexture::CreateFromData(texture->GetFileRaw(), texture->GetFileSize());
+      if (bitmap == nullptr || bitmap->width() < 64 || bitmap->height() < 64)
+         return nullptr;
+      const BaseTexture::Format format = bitmap->m_format;
+      return (format == BaseTexture::SRGB || format == BaseTexture::SRGBA || format == BaseTexture::RGB || format == BaseTexture::RGBA) ? bitmap : nullptr;
    };
-   // A column (or row) is empty when it is transparent or of uniform color (low luminance deviation), like the band left for the playfield view
-   const auto isEmpty = [&](bool isColumn, unsigned int index)
+   const auto toImage = [](const std::shared_ptr<const BaseTexture> &bitmap) -> BackdropComposer::Image
    {
-      double sum = 0., sum2 = 0.;
-      unsigned int n = 0;
-      for (unsigned int i = 0; i < (isColumn ? h : w); i += 4) // Sampled for speed
-      {
-         const unsigned int x = isColumn ? index : i, y = isColumn ? i : index;
-         if (bpp >= 4 && data[(size_t)y * bitmap->pitch() + (size_t)x * bpp + 3] <= 24)
-            continue;
-         const double l = luminance(x, y);
-         sum += l;
-         sum2 += l * l;
-         n++;
-      }
-      if (n == 0)
-         return true;
-      const double mean = sum / n;
-      return sum2 / n - mean * mean < 36.; // Standard deviation under 6
+      return { static_cast<const uint8_t *>(bitmap->datac()), static_cast<int>(bitmap->width()), static_cast<int>(bitmap->height()), bitmap->HasAlpha() ? 4 : 3 };
    };
-   constexpr unsigned int step = 2;
-   // Longest run of empty columns, which must be inside the image (content on both sides) and at least 10% of its width
-   unsigned int bestStart = 0, bestLength = 0;
-   for (unsigned int x = 0; x < w; x += step)
+   constexpr float panelAspect = static_cast<float>(4. / 3.);
+   constexpr unsigned int panelW = 1440, panelH = 1080;
+
+   // Score reels, in backdrop units (they are placed on the desktop backdrop, so another picture can not be used with them)
+   vector<BackdropComposer::Rect> windows;
+   if (m_ptable->GetEMReelsEnabled())
+      for (IEditable *const part : m_ptable->GetParts())
+         if (part->GetItemType() == ItemTypeEnum::eItemDispReel)
+            static_cast<const DispReel *>(part)->ForEachReel(
+               [&windows](float x, float y, float w, float h, float, float, float, float) { windows.push_back({ x, y, x + w, y + h }); });
+
+   Texture *const backdrop = m_ptable->GetImage(m_ptable->m_BG_image[BG_DESKTOP]);
+   std::shared_ptr<const BaseTexture> source;
+   string sourceName;
+   if (windows.empty())
    {
-      if (!isEmpty(true, x))
-         continue;
-      const unsigned int start = x;
-      while (x < w && isEmpty(true, x))
-         x += step;
-      if (start > 0 && x < w && x - start > bestLength)
+      for (const Texture *const image : m_ptable->GetImageList())
       {
-         bestStart = start;
-         bestLength = x - start;
-      }
-   }
-   if (bestLength >= w / 10)
-   {
-      layout.gapStart = static_cast<float>(bestStart);
-      layout.gapEnd = static_cast<float>(bestStart + bestLength);
-   }
-   // Rows with content
-   unsigned int top = 0, bottom = h;
-   while (top < h && isEmpty(false, top))
-      top += step;
-   while (bottom > top + step && isEmpty(false, bottom - step))
-      bottom -= step;
-   if (top < bottom)
-   {
-      layout.top = static_cast<float>(top);
-      layout.bottom = static_cast<float>(bottom);
-   }
-   // Some backdrops show 2 overlapping crops of the same backglass (each with the score reel windows of its side): find the position of
-   // the right part in the left one that best matches (mean luminance difference), to merge them back into the full backglass
-   if (layout.gapEnd > layout.gapStart && top < bottom)
-   {
-      const unsigned int leftW = bestStart, rightStart = bestStart + bestLength, rightW = w - rightStart;
-      float bestDiff = FLT_MAX;
-      unsigned int bestShift = 0;
-      for (unsigned int shift = 0; shift + leftW / 5 <= leftW; shift += 4) // At least 20% of overlap
-      {
-         const unsigned int overlap = min(leftW - shift, rightW);
-         if (overlap < min(leftW, rightW) / 5)
+         const string name = lowerCase(image->m_name);
+         const float aspect = image->m_height > 0 ? static_cast<float>(image->m_width) / static_cast<float>(image->m_height) : 0.f;
+         if (image == backdrop || image->m_width < 800 || aspect < 1.1f || aspect > 1.65f)
             continue;
-         uint64_t diff = 0, count = 0;
-         for (unsigned int y = top; y < bottom; y += 16)
-            for (unsigned int x = 0; x < overlap; x += 12)
-            {
-               diff += abs(luminance(shift + x, y) - luminance(rightStart + x, y));
-               count++;
-            }
-         if (count > 0 && static_cast<float>(diff) / static_cast<float>(count) < bestDiff)
-         {
-            bestDiff = static_cast<float>(diff) / static_cast<float>(count);
-            bestShift = shift;
-         }
+         if (name.find("backglass") == string::npos && name.find("translite") == string::npos)
+            continue;
+         if (std::ranges::any_of(std::array { "mask", "frame", "light", "dmd", "grill", "bulb", "off", "dark" }, [&name](const char *const word) { return name.find(word) != string::npos; }))
+            continue;
+         const std::shared_ptr<const BaseTexture> bitmap = decode(image);
+         if (bitmap == nullptr || !bitmap->IsOpaque())
+            continue;
+         const BackdropComposer::Layout layout = BackdropComposer::Analyze(toImage(bitmap), panelAspect);
+         if (layout.rightW > 0) // Another split overlay, not a full picture
+            continue;
+         source = bitmap;
+         sourceName = image->m_name;
+         m_vrBackdropLayout = layout;
+         break;
       }
-      if (bestDiff < 35.f) // Matching crops are around 20, unrelated images around 65 or more
-         layout.overlapShift = static_cast<float>(bestShift);
-      PLOGI << "VR backglass from desktop backdrop: best overlap of right part at " << bestShift << " (mean difference " << bestDiff << ')';
    }
-   // Without empty band, some backdrops show 2 copies of the backglass side by side: find the offset of the second copy to only show the first one
-   else if (top < bottom)
+   if (source == nullptr && backdrop != nullptr)
    {
-      float bestDiff = FLT_MAX;
-      unsigned int bestOffset = 0;
-      for (unsigned int offset = (w * 3) / 10; offset < (w * 7) / 10; offset += 4)
-      {
-         uint64_t diff = 0, count = 0;
-         for (unsigned int y = top; y < bottom; y += 16)
-            for (unsigned int x = 0; x + offset < w; x += 12)
-            {
-               diff += abs(luminance(x, y) - luminance(x + offset, y));
-               count++;
-            }
-         if (count > 0 && static_cast<float>(diff) / static_cast<float>(count) < bestDiff)
-         {
-            bestDiff = static_cast<float>(diff) / static_cast<float>(count);
-            bestOffset = offset;
-         }
-      }
-      if (bestDiff < 35.f)
-         layout.duplicateWidth = static_cast<float>(bestOffset);
+      source = decode(backdrop);
+      sourceName = backdrop->m_name;
+      if (source)
+         m_vrBackdropLayout = BackdropComposer::Analyze(toImage(source), panelAspect);
    }
-   PLOGI << "VR backglass from desktop backdrop: " << w << 'x' << h << ", empty band " << layout.gapStart << ".." << layout.gapEnd << ", content rows " << layout.top << ".."
-         << layout.bottom << ", overlap " << layout.overlapShift << ", duplicate " << layout.duplicateWidth;
-   return layout;
+   if (source == nullptr)
+   {
+      PLOGI << "VR backglass: no usable picture in the table";
+      return;
+   }
+
+   const BackdropComposer::Layout &layout = m_vrBackdropLayout;
+   const float sx = static_cast<float>(layout.width) / static_cast<float>(EDITOR_BG_WIDTH), sy = static_cast<float>(layout.height) / static_cast<float>(EDITOR_BG_HEIGHT);
+   for (BackdropComposer::Rect &window : windows)
+      window = { window.x0 * sx, window.y0 * sy, window.x1 * sx, window.y1 * sy };
+   const std::shared_ptr<BaseTexture> picture = BaseTexture::Create(panelW, panelH, BaseTexture::SRGB);
+   if (picture == nullptr)
+      return;
+   BackdropComposer::Compose(toImage(source), layout, windows, static_cast<uint8_t *>(picture->data()), panelW, panelH);
+   picture->SetName("VR backglass"s);
+   picture->SetIsOpaque(true);
+   m_vrBackdropPicture = picture;
+
+   PLOGI << "VR backglass: made from image '" << sourceName << "' " << layout.width << 'x' << layout.height << ", left part 0.." << layout.leftW << ", right part " << layout.rightX << ".."
+         << (layout.rightX + layout.rightW) << ", rows " << layout.top << ".." << layout.bottom << (layout.duplicate ? ", 2 copies" : layout.overlap ? ", overlapping parts" : ", no overlap")
+         << " (match " << layout.score << "), right part at " << layout.shiftX << ',' << layout.shiftY << " scale " << layout.scaleX << ", panel use " << layout.panelW << 'x' << layout.panelH
+         << ", " << windows.size() << " reels";
+   #ifdef __ANDROID__
+   // Small previews of the source and of the result, to be able to check from the log how the art of a table is handled
+   for (const auto &[label, preview] : { std::make_pair("source", source->GetPreview(480)), std::make_pair("result", picture->GetPreview(360)) })
+   {
+      constexpr size_t chunk = 900;
+      const size_t count = (preview.length() + chunk - 1) / chunk;
+      for (size_t i = 0; i < count; i++)
+      {
+         PLOGI << "BGPREVIEW " << label << ' ' << (i + 1) << '/' << count << ' ' << preview.substr(i * chunk, chunk);
+      }
+   }
+   #endif
 }
 
 // In mixed reality, the real room is composited wherever the scene did not write depth. Flashers are blended light effects which never
@@ -2973,44 +2947,23 @@ int MSGPIAPI Player::RenderDesktopBackdrop(VPXRenderContext2D *ctx, void *contex
    Player *const me = static_cast<Player *>(context);
    if (!me->m_vrDesktopBackdropBackglassEnabled)
       return 0;
-   Texture *const backdrop = me->m_ptable->GetImage(me->m_ptable->m_BG_image[BG_DESKTOP]);
-   if (!me->m_vrBackdropLayout.analyzed)
-      me->m_vrBackdropLayout = AnalyzeDesktopBackdrop(backdrop);
-   const DesktopBackdropLayout &layout = me->m_vrBackdropLayout;
+   if (!me->m_vrBackdropReady)
+      me->BuildDesktopBackdropBackglass();
+   const BackdropComposer::Layout &layout = me->m_vrBackdropLayout;
 
-   // The rebuilt backglass (content rows, empty band removed) is centered on the render surface, keeping its aspect ratio (in image pixels).
-   // Overlapping crops are merged: the left part is drawn fully, then the part of the right one which is not overlapping.
-   const float gap = layout.gapEnd - layout.gapStart;
-   const bool isOverlap = gap > 0.f && layout.overlapShift >= 0.f;
-   const float rightW = layout.width - layout.gapEnd;
-   const float rightSkip = isOverlap ? max(0.f, layout.gapStart - layout.overlapShift) : 0.f; // Part of the right image already shown by the left one
-   const float contentW = gap > 0.f ? layout.gapStart + max(0.f, rightW - rightSkip) : layout.duplicateWidth > 0.f ? layout.duplicateWidth : layout.width;
-   const float contentH = layout.bottom - layout.top;
-   // The rebuilt backglass fills the standard backglass panel: desktop backdrops are screen overlays whose art is usually stretched to the
-   // screen, so their aspect ratio is not the one of the real backglass (which the panel matches)
-   ctx->srcWidth = contentW;
-   ctx->srcHeight = contentH;
-   constexpr float offsetX = 0.f;
-   constexpr float offsetY = 0.f;
-
+   // Everything is placed relatively to the panel
+   ctx->srcWidth = 1.f;
+   ctx->srcHeight = 1.f;
    bool rendered = false;
-   if (backdrop)
+   if (me->m_vrBackdropPicture)
    {
-      const float v0 = layout.top / layout.height, v1 = layout.bottom / layout.height;
-      if (gap > 0.f)
-      {
-         Renderer::DrawTableImage(ctx, backdrop, 0.f, v0, layout.gapStart / layout.width, v1, offsetX, offsetY, layout.gapStart, contentH);
-         if (rightW > rightSkip)
-            Renderer::DrawTableImage(ctx, backdrop, (layout.gapEnd + rightSkip) / layout.width, v0, 1.f, v1, offsetX + layout.gapStart, offsetY, rightW - rightSkip, contentH);
-      }
-      else
-         Renderer::DrawTableImage(ctx, backdrop, 0.f, v0, contentW / layout.width, v1, offsetX, offsetY, contentW, contentH);
+      Renderer::DrawTableImage(ctx, me->m_vrBackdropPicture.get(), 0.f, 0.f, 1.f, 1.f, 0.f, 0.f, 1.f, 1.f);
       rendered = true;
    }
 
    // Reels are defined in backdrop units (the backdrop image covering 0..EDITOR_BG_WIDTH x 0..EDITOR_BG_HEIGHT), moved like the image part they are on
-   const float sx = layout.width / static_cast<float>(EDITOR_BG_WIDTH);
-   const float sy = layout.height / static_cast<float>(EDITOR_BG_HEIGHT);
+   const float sx = static_cast<float>(layout.width) / static_cast<float>(EDITOR_BG_WIDTH);
+   const float sy = static_cast<float>(layout.height) / static_cast<float>(EDITOR_BG_HEIGHT);
    for (IEditable *const part : me->m_ptable->GetParts())
    {
       if (part->GetItemType() != ItemTypeEnum::eItemDispReel || !me->m_ptable->GetEMReelsEnabled())
@@ -3021,14 +2974,10 @@ int MSGPIAPI Player::RenderDesktopBackdrop(VPXRenderContext2D *ctx, void *contex
          continue;
       reel->ForEachReel([&](float x, float y, float w, float h, float u0, float v0, float u1, float v1)
          {
-            float px = x * sx;
-            if (gap > 0.f && px >= layout.gapEnd)
-               px = isOverlap ? (px - layout.gapEnd + layout.overlapShift) : (px - gap); // Right part: at its place in the merged/joined backglass
-            else if (gap > 0.f && px >= layout.gapStart)
+            if (layout.IsInBand(x * sx))
                return; // In the removed band
-            else if (layout.duplicateWidth > 0.f && px >= layout.duplicateWidth)
-               px -= layout.duplicateWidth; // Second copy: at its place on the first one
-            Renderer::DrawTableImage(ctx, image, u0, v0, u1, v1, offsetX + px, offsetY + y * sy - layout.top, w * sx, h * sy);
+            const BackdropComposer::Rect r = layout.ToPanel({ x * sx, y * sy, (x + w) * sx, (y + h) * sy });
+            Renderer::DrawTableImage(ctx, image, u0, v0, u1, v1, r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
             rendered = true;
          });
    }

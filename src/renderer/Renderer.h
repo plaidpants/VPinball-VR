@@ -149,6 +149,15 @@ public:
       float m_longitude = 0.f;
    } m_sceneLighting;
 
+   // Room light: lamps above the table, only adding what the lighting of the table lacks to reach the requested level (see SetupShaders)
+   class RoomLight
+   {
+   public:
+      enum class Mode { Off, MixedReality, Always };
+      Mode m_mode = Mode::Off;
+      float m_level = 1.f;
+   } m_roomLight;
+
    // Ball rendering
    vector<Light*> m_ballReflectedLights;
    std::shared_ptr<MeshBuffer> m_ballMeshBuffer;
@@ -265,6 +274,8 @@ private:
    VPXRenderContext2D m_ancillaryRenderContext;
 
    bool m_shaderDirty = true;
+   bool m_isRoomLightOn = false;
+   float m_envIrradiance = 1.f; // Luminance the environment map gives to a surface facing up, before scaling
    void SetupShaders();
 
    int m_renderWidth, m_renderHeight; // Render size without supersampling (AAFactor) applied (depends on output VR/Display and stereo mode)

@@ -26,6 +26,7 @@ public:
    void* GetQuadVertices() { return m_vertices; }
    std::shared_ptr<MeshBuffer> GetMeshBuffer() const { return m_mb; }
    float GetDepth() const { return m_depth; }
+   unsigned int GetIndicesCount() const { return m_indicesCount; }
    void SetTransparent(bool t) { m_isTransparent = t; }
    void SetDepth(float d) { m_depth = d; }
 

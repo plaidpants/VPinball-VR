@@ -647,6 +647,7 @@ void RenderDevice::BGFXOpenXRRenderLoop(const bgfx::Init& init)
             g_pplayer->m_renderProfiler->EnterProfileSection(FrameProfiler::PROFILE_RENDER_FLIP);
             Flip();
             m_frameIndex++;
+            UpdatePassProfiling();
             ProcessVRScreenshot();
             const bgfx::Stats* stats = bgfx::getStats();
             const uint64_t bgfxSubmit = (stats->cpuTimeEnd - stats->cpuTimeBegin) * 1000000ull / stats->cpuTimerFreq;
@@ -2305,6 +2306,47 @@ void RenderDevice::ResetActiveView()
 {
    RenderTarget::OnFrameFlushed();
    m_activeViewId = 1; // view 0 & 1 are reserved for mipmap generation (so 1 is before the first available for rendering)
+}
+
+// Measure GPU time per pass for a few frames (not done continuously since it has a small cost)
+void RenderDevice::StartPassProfiling()
+{
+   m_profiledPasses.clear();
+   m_passProfilingFrames = 8; // GPU results are available a few frames after submission
+   bgfx::setDebug(BGFX_DEBUG_PROFILER);
+}
+
+void RenderDevice::UpdatePassProfiling()
+{
+   if (m_passProfilingFrames == 0 || --m_passProfilingFrames > 0)
+      return;
+   bgfx::setDebug(BGFX_DEBUG_NONE);
+   const bgfx::Stats* const stats = bgfx::getStats();
+   if (stats->numViews == 0 || stats->gpuTimerFreq <= 0)
+   {
+      PLOGI << "GPU time per pass is not available";
+      return;
+   }
+   std::unordered_map<string, double> passes;
+   double total = 0.;
+   for (uint16_t i = 0; i < stats->numViews; i++)
+   {
+      const bgfx::ViewStats& view = stats->viewStats[i];
+      const double ms = static_cast<double>(view.gpuTimeEnd - view.gpuTimeBegin) * 1000. / static_cast<double>(stats->gpuTimerFreq);
+      if (ms <= 0. || ms > 100.)
+         continue;
+      const auto name = m_profiledPasses.find(view.view);
+      passes[name != m_profiledPasses.end() ? name->second : "Others"s] += ms;
+      total += ms;
+   }
+   vector<std::pair<double, string>> sorted;
+   for (const auto& [name, ms] : passes)
+      sorted.emplace_back(ms, name);
+   std::ranges::sort(sorted, std::greater<>());
+   string text;
+   for (const auto& [ms, name] : sorted)
+      text += std::format("{}{} {:.2f}", text.empty() ? "" : ", ", name, ms);
+   PLOGI << std::format("GPU time per pass (total {:.1f} ms): {}", total, text);
 }
 
 void RenderDevice::SubmitAndFlipFrame(bool present)

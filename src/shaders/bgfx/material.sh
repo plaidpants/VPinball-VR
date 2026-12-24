@@ -57,7 +57,13 @@ float GeometricOpacity(const float NdotV, const float alpha, const float blendin
 
 vec3 FresnelSchlick(const vec3 spec, const float LdotH, const float edge)
 {
+    #ifdef FAST
+    const float f = 1.0 - LdotH;
+    const float f2 = f * f;
+    return spec + (vec3(edge,edge,edge) - spec) * (f2 * f2 * f);
+    #else
     return spec + (vec3(edge,edge,edge) - spec) * pow(1.0 - LdotH, 5.); // UE4: vec3(edge,edge,edge) = saturate(50.0*spec.g)
+    #endif
 }
 
 //
@@ -131,6 +137,100 @@ vec3 DoEnvmap2ndLayer(const vec3 color1stLayer, const vec3 pos, const vec3 N, co
    const vec3 env = texNoLod(tex_env, Ruv).xyz;
    return mix(color1stLayer, env*fenvEmissionScale_TexWidth.x, w); // weight (optional) lower diffuse/glossy layer with clearcoat/specular
 }
+
+#ifdef FAST
+// ////////////////////////////////////////////////////////////////////////////
+// Same lighting as the lightLoop below, reorganized for mobile GPUs. The result is the same (within rounding):
+// - everything is evaluated in world space (the view matrix is orthonormal), so lights and environment lookups do not need any matrix
+// - H being halfway between the unit vectors L and V, L.H = V.H = |L + V| / 2 and N.H = (N.L + N.V) / |L + V|
+// - powers of 5 are multiplications
+vec3 lightLoopFast(const vec3 worldPos, const vec3 viewN, const vec3 viewV, vec3 diffuse, vec3 glossy, const vec3 specular, const float edge, const bool is_metal, const mat4 view)
+{
+   vec3 N = mul(vec4(viewN, 0.0), view).xyz;
+   const vec3 V = mul(vec4(viewV, 0.0), view).xyz;
+   float NdotV = dot(N, V);
+   if (NdotV < 0.0)
+   {
+      N = -N;
+      NdotV = -NdotV;
+   }
+   NdotV = min(NdotV, 1.0);
+
+   const float diffuseMax = max(diffuse.x, max(diffuse.y, diffuse.z));
+   const float glossyMax = max(glossy.x, max(glossy.y, glossy.z));
+   const float specularMax = max(specular.x, max(specular.y, specular.z));
+   const float sum = diffuseMax + glossyMax;
+   if (sum > 1.0 && fDisableLighting_top_below.x < 1.0)
+   {
+      const float invsum = 1.0 / sum;
+      diffuse *= invsum;
+      glossy *= invsum;
+   }
+
+   vec3 color = vec3_splat(0.0);
+   const bool hasDiffuse = !is_metal && (diffuseMax > 0.0);
+
+   // Scene point lights
+   BRANCH if (hasDiffuse || (glossyMax > 0.0))
+   {
+      BRANCH if (fDisableLighting_top_below.x == 1.0)
+         color = float(iLightPointNum) * diffuse;
+      else
+      {
+         const float glossyPower = Roughness_WrapL_Edge_Thickness.x;
+         const float wrap = Roughness_WrapL_Edge_Thickness.y;
+         const float glossyScale = (glossyPower + 1.0) * (1.0 / 8.0);
+         const float range2 = cAmbient_LightRange.w * cAmbient_LightRange.w;
+         const float invRange4 = 1.0 / (range2 * range2);
+         const float invWrap = 1.0 / ((1.0 + wrap) * (1.0 + wrap));
+         UNROLL for (int i = 0; i < NUM_LIGHTS; i++)
+         {
+            const vec3 lightDir = lightPos[i].xyz - worldPos;
+            const float dist2 = dot(lightDir, lightDir);
+            const vec3 L = lightDir * inversesqrt(dist2);
+            const float NdotL = dot(N, L);
+            float atten = saturate(1.0 - dist2 * dist2 * invRange4);
+            atten = atten * atten / (dist2 + 1.0);
+
+            vec3 light = vec3_splat(0.0);
+            if (!is_metal)
+               light = diffuse * (max(NdotL + wrap, 0.0) * invWrap);
+            BRANCH if (NdotL > 0.0)
+            {
+               const float len2 = 2.0 + 2.0 * dot(L, V); // |L + V|^2
+               if (len2 > 0.000001)
+               {
+                  const float invLen = inversesqrt(len2);
+                  const float LdotH = min(0.5 * len2 * invLen, 1.0);
+                  const float NdotH = min((NdotL + NdotV) * invLen, 1.0);
+                  light += FresnelSchlick(glossy, LdotH, edge) * (glossyScale / LdotH * pow(NdotH, glossyPower));
+               }
+            }
+            color += light * lightEmission[i].rgb * atten;
+         }
+         vec3 ambient = glossy;
+         if (!is_metal)
+            ambient += diffuse;
+         color = mix(color + float(NUM_LIGHTS) * ambient * cAmbient_LightRange.xyz, float(NUM_LIGHTS) * diffuse, fDisableLighting_top_below.x);
+      }
+   }
+
+   // Environment IBL
+   BRANCH if (hasDiffuse)
+      color += DoEnvmapDiffuse(N, diffuse);
+   BRANCH if ((glossyMax > 0.0) || (specularMax > 0.0))
+   {
+      const vec3 R = (2.0 * NdotV) * N - V;
+      const vec2 Ruv = ray_to_equirectangular_uv(R);
+      if (glossyMax > 0.0)
+         color += DoEnvmapGlossy(N, V, Ruv, glossy, Roughness_WrapL_Edge_Thickness.x);
+      if (specularMax > 0.0)
+         color = DoEnvmap2ndLayer(color, worldPos, N, V, NdotV, Ruv, specular);
+   }
+
+   return color;
+}
+#endif
 
 // ////////////////////////////////////////////////////////////////////////////
 // Apply lighting from the environment and the 2 scene lights

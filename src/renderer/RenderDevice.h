@@ -17,6 +17,7 @@
 #include "RenderPass.h"
 #include "Window.h"
 
+#include <unordered_map>
 #include <SDL3/SDL.h>
 
 #if defined(ENABLE_BGFX)
@@ -292,6 +293,12 @@ public:
    bgfx::VertexLayout* m_pVertexTexelDeclaration = nullptr;
    bgfx::VertexLayout* m_pVertexNormalTexelDeclaration = nullptr;
    bgfx::ViewId m_activeViewId = 0;
+
+   // Performance details, logged from time to time on standalone headsets (render thread, except for the request flag)
+   std::atomic<bool> m_logPerformanceDetails = false; // Request logging batch statistics and GPU time per pass
+   void StartPassProfiling();
+   void UpdatePassProfiling();
+   void SetProfiledPass(const string& name) { if (m_passProfilingFrames > 0) m_profiledPasses[m_activeViewId] = name; }
    uint16_t m_activeViewClearFlags = BGFX_CLEAR_NONE; // Accumulated clear flags of the active view (BGFX applies a single clear per view, using the last defined state)
    uint32_t m_activeViewClearColor = 0;
    uint64_t m_bgfxState = 0;
@@ -330,6 +337,8 @@ private:
    std::thread m_renderThread;
    vector<std::shared_ptr<Sampler>> m_pendingTextureUploads;
    std::mutex m_pendingTextureUploadsMutex;
+   int m_passProfilingFrames = 0;
+   std::unordered_map<bgfx::ViewId, string> m_profiledPasses;
    std::unique_ptr<ShaderState> m_uniformState = nullptr;
 
    class tBGFXCallback : public bgfx::CallbackI

@@ -288,6 +288,13 @@ void GraphicSettingsPage::BuildPage()
             m_player->m_ptable->m_settings.SetPlayerVR_AutoResolution(v, false);
             m_player->m_vrDevice->SetAutoResolutionEnabled(v);
          }));
+
+      #ifdef __ANDROID__
+      AddItem(std::make_unique<InGameUIItem>( //
+         Settings::m_propPlayerVR_FastShading, //
+         [this]() { return m_player->m_vrDevice->GetFastShadingMode(); }, //
+         [this](int, int v) { m_player->m_vrDevice->SetFastShadingMode(v); }));
+      #endif
    }
    #endif
 

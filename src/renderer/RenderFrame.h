@@ -24,6 +24,7 @@ public:
    void Discard();
 
 private:
+   void LogBatchStats(const vector<RenderPass*>& sortedPasses) const;
    void SortPasses(RenderPass* finalPass, vector<RenderPass*>& sortedPasses);
 
    RenderDevice* const m_rd;

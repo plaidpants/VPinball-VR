@@ -80,7 +80,9 @@ EARLY_DEPTH_STENCIL void main()
         const vec3 specular = cClearcoat_EdgeAlpha.rgb*0.08;
         const float  edge   = doMetal ? 1.0 : Roughness_WrapL_Edge_Thickness.z;
 
-        #ifdef STEREO
+        #if defined(FAST)
+           color.rgb = lightLoopFast(v_tablePos, normalize(v_normal), normalize(-v_worldPos), diffuse, glossy, specular, edge, doMetal, mView);
+        #elif defined(STEREO)
            color.rgb = lightLoop(v_worldPos, normalize(v_normal), normalize(/*camera=0,0,0,1*/-v_worldPos), diffuse, glossy, specular, edge, doMetal, v_eye); //!! have a "real" view vector instead that mustn't assume that viewer is directly in front of monitor? (e.g. cab setup) -> viewer is always relative to playfield and/or user definable
         #else
            color.rgb = lightLoop(v_worldPos, normalize(v_normal), normalize(/*camera=0,0,0,1*/-v_worldPos), diffuse, glossy, specular, edge, doMetal); //!! have a "real" view vector instead that mustn't assume that viewer is directly in front of monitor? (e.g. cab setup) -> viewer is always relative to playfield and/or user definable

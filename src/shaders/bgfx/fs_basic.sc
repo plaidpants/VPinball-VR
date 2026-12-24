@@ -253,7 +253,9 @@ vec3 compute_refraction(const vec3 pos, const vec3 screenCoord, const vec3 N, co
 
       //color = vec4((N+1.0)*0.5,1.0); return; // visualize normals
 
-      #ifdef STEREO
+      #if defined(FAST)
+         color = vec4(lightLoopFast(v_tablePos, N, V, diffuse, glossy, specular, edge, doMetal, mView), pixel.a);
+      #elif defined(STEREO)
          color = vec4(lightLoop(v_worldPos, N, V, diffuse, glossy, specular, edge, doMetal, v_eye), pixel.a);
       #else
          color = vec4(lightLoop(v_worldPos, N, V, diffuse, glossy, specular, edge, doMetal), pixel.a);

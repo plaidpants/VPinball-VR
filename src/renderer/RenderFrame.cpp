@@ -5,6 +5,8 @@
 #include "RenderPass.h"
 #include "RenderCommand.h"
 #include "RenderDevice.h"
+#include <unordered_map>
+#include <unordered_set>
 
 // Uncomment this for logging pass sorting/splitting
 //#define LOG_PASS_SORTING
@@ -132,6 +134,108 @@ void RenderFrame::SortPasses(RenderPass* finalPass, vector<RenderPass*>& sortedP
    }
 }
 
+// Evaluate how well draw calls are batched: how many could be merged if parts were sharing more of their settings
+void RenderFrame::LogBatchStats(const vector<RenderPass*>& sortedPasses) const
+{
+   struct Draw
+   {
+      ShaderState::BatchKeys keys;
+      uint64_t state; // Render state, primitive kind and vertex format
+      vector<std::pair<ShaderUniform, uint64_t>> uniforms;
+   };
+   const auto combine = [](std::initializer_list<uint64_t> values)
+   {
+      uint64_t h = 14695981039346656037ull;
+      for (const uint64_t v : values)
+         h = ((h ^ v) * 1099511628211ull) ^ (h >> 29);
+      return h;
+   };
+
+   const RenderPass* mainPass = nullptr;
+   unsigned int totalDraws = 0;
+   for (const RenderPass* const pass : sortedPasses)
+   {
+      const unsigned int nDraws = static_cast<unsigned int>(std::ranges::count_if(pass->m_commands, [](const RenderCommand* cmd) { return cmd->IsDrawCommand(); }));
+      totalDraws += nDraws;
+      if (nDraws < 10)
+         continue;
+      if (mainPass == nullptr || pass->m_commands.size() > mainPass->m_commands.size())
+         mainPass = pass;
+
+      unsigned int nOpaque = 0, nIndices = 0;
+      unsigned int runSame = 0, runTransform = 0, runTexture = 0, runMaterial = 0; // Batches when keeping the current order
+      std::unordered_set<uint64_t> techniques, textures, materials, transforms, states;
+      std::unordered_set<uint64_t> freeSame, freeTransform, freeTexture, freeMaterial; // Batches of opaque parts if freely ordered
+      Draw prev {};
+      bool hasPrev = false;
+      for (const RenderCommand* const cmd : pass->m_commands)
+      {
+         if (!cmd->IsDrawCommand())
+         {
+            hasPrev = false;
+            continue;
+         }
+         const uint64_t technique = static_cast<uint64_t>(cmd->GetShaderState()->GetTechnique());
+         Draw draw { cmd->GetShaderState()->GetBatchKeys(), combine({ cmd->GetRenderState().m_state, technique, cmd->IsDrawMeshCommand() ? 1ull : 0ull }), {} };
+         nIndices += cmd->GetIndicesCount();
+         const bool sameState = hasPrev && prev.state == draw.state;
+         const bool sameTransform = prev.keys.transform == draw.keys.transform;
+         const bool sameTextures = prev.keys.textures == draw.keys.textures;
+         const bool sameMaterial = prev.keys.material == draw.keys.material;
+         runSame += sameState && sameMaterial && sameTextures && sameTransform ? 0 : 1;
+         runTransform += sameState && sameMaterial && sameTextures ? 0 : 1;
+         runTexture += sameState && sameMaterial ? 0 : 1;
+         runMaterial += sameState && sameTextures ? 0 : 1;
+         if (!cmd->IsTransparent())
+         {
+            nOpaque++;
+            freeSame.insert(combine({ draw.state, draw.keys.material, draw.keys.textures, draw.keys.transform }));
+            freeTransform.insert(combine({ draw.state, draw.keys.material, draw.keys.textures }));
+            freeTexture.insert(combine({ draw.state, draw.keys.material }));
+            freeMaterial.insert(combine({ draw.state, draw.keys.textures }));
+         }
+         techniques.insert(technique);
+         textures.insert(draw.keys.textures);
+         materials.insert(draw.keys.material);
+         transforms.insert(draw.keys.transform);
+         states.insert(cmd->GetRenderState().m_state);
+         prev = std::move(draw);
+         hasPrev = true;
+      }
+      PLOGI << std::format("Batch stats: pass '{}' {}x{}: {} draws ({} opaque, {} transparent), {} k triangles, using {} shaders, {} materials, {} texture sets, {} positions, {} render states", pass->m_name,
+         pass->m_rt->GetWidth(), pass->m_rt->GetHeight(), nDraws, nOpaque, nDraws - nOpaque, nIndices / 3000, techniques.size(), materials.size(), textures.size(), transforms.size(), states.size());
+      PLOGI << std::format("Batch stats:    in the current order, draws needed if merging identical settings: {}, + different positions: {}, + different textures: {}, or different materials: {}",
+         runSame, runTransform, runTexture, runMaterial);
+      PLOGI << std::format("Batch stats:    opaque parts freely ordered ({} draws), draws needed if merging identical settings: {}, + different positions: {}, + different textures: {}, or different materials: {}",
+         nOpaque, freeSame.size(), freeTransform.size(), freeTexture.size(), freeMaterial.size());
+   }
+   PLOGI << std::format("Batch stats: {} draws in {} passes", totalDraws, sortedPasses.size());
+
+   // What makes the materials different, for the biggest pass
+   if (mainPass)
+   {
+      std::unordered_map<int, std::unordered_set<uint64_t>> values;
+      vector<std::pair<ShaderUniform, uint64_t>> uniforms;
+      for (const RenderCommand* const cmd : mainPass->m_commands)
+         if (cmd->IsDrawCommand() && !cmd->IsTransparent())
+         {
+            uniforms.clear();
+            cmd->GetShaderState()->GetBatchKeys(&uniforms);
+            for (const auto& [uniform, hash] : uniforms)
+               values[static_cast<int>(uniform)].insert(hash);
+         }
+      vector<std::pair<size_t, int>> sorted;
+      for (const auto& [uniform, hashes] : values)
+         if (hashes.size() > 1)
+            sorted.emplace_back(hashes.size(), uniform);
+      std::ranges::sort(sorted, std::greater<>());
+      string text;
+      for (const auto& [count, uniform] : sorted)
+         text += std::format("{}{} {}", text.empty() ? "" : ", ", ShaderUniformDef::coreUniforms[uniform].name, count);
+      PLOGI << "Batch stats: number of different values used by opaque parts of '" << mainPass->m_name << "': " << text;
+   }
+}
+
 bool RenderFrame::Execute(const bool log)
 {
    bool rendered = false;
@@ -242,8 +346,25 @@ bool RenderFrame::Execute(const bool log)
       CHECKD3D(m_rd->GetCoreDevice()->BeginScene());
       #endif
 
+      #if defined(ENABLE_BGFX)
+      const bool logStats = m_rd->m_logPerformanceDetails.exchange(false);
+      if (logStats)
+      {
+         LogBatchStats(sortedPasses);
+         m_rd->StartPassProfiling();
+      }
+      const uint64_t submitStart = usec();
+      #endif
+
       for (RenderPass* pass : sortedPasses)
          rendered |= pass->Execute(log);
+
+      #if defined(ENABLE_BGFX)
+      if (logStats)
+      {
+         PLOGI << std::format("Batch stats: sending the frame to the graphics library took {:.2f} ms", static_cast<double>(usec() - submitStart) * 1e-3);
+      }
+      #endif
 
       #if defined(ENABLE_BGFX)
       #elif defined(ENABLE_OPENGL)

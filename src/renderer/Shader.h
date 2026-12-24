@@ -593,11 +593,14 @@ private:
    class ShaderState* m_boundState[static_cast<unsigned int>(ShaderTechnique::COUNT)]; // The state currently applied to the backend (per program, so per technique)
    bgfx::ProgramHandle m_techniques[static_cast<unsigned int>(ShaderTechnique::COUNT)];
    bgfx::ProgramHandle m_clipPlaneTechniques[static_cast<unsigned int>(ShaderTechnique::COUNT)];
+   bgfx::ProgramHandle m_fastTechniques[static_cast<unsigned int>(ShaderTechnique::COUNT)][2]; // Optional variants for mobile GPUs, without/with clipping plane
+   void LoadFastPrograms(const bgfx::EmbeddedShader* embeddedShaders);
    bgfx::UniformHandle m_uniformHandles[static_cast<unsigned int>(ShaderTechnique::COUNT)];
 
    void loadProgram(const bgfx::EmbeddedShader* embeddedShaders, ShaderTechnique tech, const char* vsName, const char* fsName, const bool isClipVariant = false);
 
 public:
+   static std::atomic<bool> m_useFastPrograms; // Live switch between the default and the fast variants (when available)
    bgfx::ProgramHandle GetCore() const;
    bgfx::UniformHandle GetUniformHandle(ShaderUniform uniformName) const {return m_uniformHandles[static_cast<unsigned int>(uniformName)]; }
    bgfx::ProgramHandle GetProgramHandle(ShaderTechnique techniqueName) const {return m_techniques[static_cast<unsigned int>(techniqueName)]; }
@@ -990,6 +993,15 @@ public:
    {
       return m_technique;
    }
+
+   // Hashes used to evaluate which draw calls could be batched together: position of the part, textures, and everything else
+   struct BatchKeys
+   {
+      uint64_t transform;
+      uint64_t textures;
+      uint64_t material;
+   };
+   BatchKeys GetBatchKeys(vector<std::pair<ShaderUniform, uint64_t>>* const uniformHashes = nullptr) const;
 
    string ToString()
    {

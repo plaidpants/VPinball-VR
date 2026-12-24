@@ -557,6 +557,7 @@ Shader::Shader(RenderDevice* renderDevice, const ShaderId id, const bool isStere
       {
          m_techniques[i] = BGFX_INVALID_HANDLE;
          m_clipPlaneTechniques[i] = BGFX_INVALID_HANDLE;
+         m_fastTechniques[i][0] = m_fastTechniques[i][1] = BGFX_INVALID_HANDLE;
       }
 
       for (int i = 0; i < static_cast<unsigned int>(ShaderUniform::COUNT); i++)
@@ -665,6 +666,12 @@ Shader::~Shader()
          if (bgfx::isValid(m_clipPlaneTechniques[j]))
             bgfx::destroy(m_clipPlaneTechniques[j]);
          m_clipPlaneTechniques[j] = BGFX_INVALID_HANDLE;
+         for (bgfx::ProgramHandle& program : m_fastTechniques[j])
+         {
+            if (bgfx::isValid(program))
+               bgfx::destroy(program);
+            program = BGFX_INVALID_HANDLE;
+         }
       }
       for (int i = 0; i < static_cast<unsigned int>(ShaderUniform::COUNT); i++)
       {
@@ -1327,13 +1334,64 @@ void Shader::ApplyUniform(const ShaderUniform uniformName)
    }
 }
 
+ShaderState::BatchKeys ShaderState::GetBatchKeys(vector<std::pair<ShaderUniform, uint64_t>>* const uniformHashes) const
+{
+   const auto hash = [](uint64_t h, const void* const data, const size_t size) // FNV-1a
+   {
+      for (size_t i = 0; i < size; i++)
+         h = (h ^ static_cast<const uint8_t*>(data)[i]) * 1099511628211ull;
+      return h;
+   };
+   constexpr uint64_t seed = 14695981039346656037ull;
+   BatchKeys keys { seed, seed, hash(seed, &m_technique, sizeof(m_technique)) };
+   if (m_technique == ShaderTechnique::COUNT)
+      return keys;
+   for (const ShaderUniform uniform : m_shader->m_uniforms[static_cast<unsigned int>(m_technique)])
+   {
+      const int offset = m_stateOffsets[static_cast<unsigned int>(uniform)];
+      if (offset == -1 || uniform == ShaderUniform::layer)
+         continue;
+      const ShaderUniformDef& def = ShaderUniformDef::coreUniforms[static_cast<unsigned int>(uniform)];
+      const uint8_t* const data = m_state.data() + offset;
+      uint64_t uniformHash;
+      if (def.type == ShaderUniformType::Sampler)
+      {
+         const int v = *reinterpret_cast<const int*>(data);
+         const int pos = v & 0xFF;
+         const Sampler* const sampler = pos > 0 ? m_samplers[pos - 1].get() : nullptr;
+         const int flags = v >> 8;
+         uniformHash = hash(hash(seed, &sampler, sizeof(sampler)), &flags, sizeof(flags));
+         keys.textures = hash(keys.textures, &uniformHash, sizeof(uniformHash));
+      }
+      else
+      {
+         uniformHash = hash(seed, data, def.stateSize);
+         const bool isTransform = uniform == ShaderUniform::matWorld || uniform == ShaderUniform::matView || uniform == ShaderUniform::matWorldView
+            || uniform == ShaderUniform::matWorldViewInverseTranspose || uniform == ShaderUniform::matRotViewProj || uniform == ShaderUniform::cameraPosWorld;
+         uint64_t& key = isTransform ? keys.transform : keys.material;
+         key = hash(key, &uniformHash, sizeof(uniformHash));
+      }
+      if (uniformHashes)
+         uniformHashes->emplace_back(uniform, uniformHash);
+   }
+   return keys;
+}
+
 #if defined(ENABLE_BGFX)
 ///////////////////////////////////////////////////////////////////////////////
 // BGFX specific implementation
 
+std::atomic<bool> Shader::m_useFastPrograms = false;
+
 bgfx::ProgramHandle Shader::GetCore() const
 {
    assert(current_shader != nullptr);
+   if (m_useFastPrograms)
+   {
+      const bool clip = m_renderDevice->GetActiveRenderState().GetRenderState(RenderState::CLIPPLANEENABLE) == RenderState::RS_TRUE;
+      if (const bgfx::ProgramHandle fast = m_fastTechniques[static_cast<unsigned int>(m_state->m_technique)][clip ? 1 : 0]; bgfx::isValid(fast))
+         return fast;
+   }
    return (m_renderDevice->GetActiveRenderState().GetRenderState(RenderState::CLIPPLANEENABLE) == RenderState::RS_TRUE)
          && bgfx::isValid(m_clipPlaneTechniques[static_cast<unsigned int>(m_state->m_technique)])
       ? m_clipPlaneTechniques[static_cast<unsigned int>(m_state->m_technique)]
@@ -1461,6 +1519,37 @@ void Shader::loadProgram(const bgfx::EmbeddedShader* embeddedShaders, ShaderTech
 #include "shaders/bgfx_tonemap.h"
 #include "shaders/bgfx_blur.h"
 #include "shaders/bgfx_stereo.h"
+#ifdef __ANDROID__
+#include "shaders/bgfx_basic_fast.h"
+#endif
+
+// Fast variants are only built for Vulkan & stereo (standalone headsets). They use the same uniforms and give the same result as the default ones.
+void Shader::LoadFastPrograms(const bgfx::EmbeddedShader* embeddedShaders)
+{
+#ifdef __ANDROID__
+   if (!m_isStereo || bgfx::getRendererType() != bgfx::RendererType::Vulkan)
+      return;
+   const auto load = [&](ShaderTechnique technique, const bool clip, const char* vsName, const uint8_t* fsData, const uint32_t fsSize)
+   {
+      const bgfx::ShaderHandle vsh = bgfx::createEmbeddedShader(embeddedShaders, bgfx::RendererType::Vulkan, vsName);
+      const bgfx::ShaderHandle fsh = bgfx::createShader(bgfx::makeRef(fsData, fsSize));
+      const bgfx::ProgramHandle program = bgfx::isValid(vsh) && bgfx::isValid(fsh) ? bgfx::createProgram(vsh, fsh, true) : bgfx::ProgramHandle BGFX_INVALID_HANDLE;
+      if (!bgfx::isValid(program))
+         PLOGE << "Failed to setup fast shader for technique " << GetTechniqueName(technique); // Not fatal: the default program is used
+      m_fastTechniques[static_cast<unsigned int>(technique)][clip ? 1 : 0] = program;
+   };
+   #define LOAD_FAST(technique, vs, fs) \
+      load(ShaderTechnique::technique, false, #vs "_noclip_st", fs##_noclip_st_fast_spv, sizeof(fs##_noclip_st_fast_spv)); \
+      load(ShaderTechnique::technique, true, #vs "_clip_st", fs##_clip_st_fast_spv, sizeof(fs##_clip_st_fast_spv));
+   LOAD_FAST(basic_with_texture, vs_basic_tex, fs_basic_tex_noat)
+   LOAD_FAST(basic_with_texture_at, vs_basic_tex, fs_basic_tex_at)
+   LOAD_FAST(basic_without_texture, vs_basic_notex, fs_basic_notex_noat)
+   LOAD_FAST(kickerBoolean, vs_kicker, fs_basic_notex_noat)
+   LOAD_FAST(light_with_texture, vs_classic_light_tex, fs_classic_light_tex)
+   LOAD_FAST(light_without_texture, vs_classic_light_notex, fs_classic_light_notex)
+   #undef LOAD_FAST
+#endif
+}
 
 void Shader::Load()
 {
@@ -1642,6 +1731,7 @@ void Shader::Load()
       loadProgram(embeddedShaders, ShaderTechnique::unshaded_with_texture,    STEREO(vs_basic_tex_clip),           STEREO(fs_unshaded_tex_clip), true);
       loadProgram(embeddedShaders, ShaderTechnique::unshaded_without_texture_shadow, STEREO(vs_basic_notex_clip),  STEREO(fs_unshaded_notex_ballshadow_clip), true);
       loadProgram(embeddedShaders, ShaderTechnique::unshaded_with_texture_shadow, STEREO(vs_basic_tex_clip),       STEREO(fs_unshaded_tex_ballshadow_clip), true);
+      LoadFastPrograms(embeddedShaders);
       // VR masking
       if (m_isStereo)
          loadProgram(embeddedShaders, ShaderTechnique::vr_mask, "vs_vr_mask", "fs_unshaded_notex_noclip");

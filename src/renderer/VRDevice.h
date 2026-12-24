@@ -224,6 +224,9 @@ public:
    // Automatic resolution, adjusted while playing: returns the scale to start with, or the one selected by the user if disabled
    float StartAutoResolution(const Settings& tableSettings);
    bool IsAutoResolutionEnabled() const { return m_autoResolutionEnabled; }
+   enum FastShadingMode { FastShadingOff, FastShadingOn, FastShadingCompare };
+   int GetFastShadingMode() const { return m_fastShadingMode; }
+   void SetFastShadingMode(const int mode) { m_fastShadingMode = mode; } // Applied immediately
    void SetAutoResolutionEnabled(const bool enabled) { m_autoResolutionEnabled = enabled; } // Applied immediately, the current resolution being kept when disabled
    float GetAutoResolutionScale() const { return m_autoResolution.GetScale(); }
 
@@ -337,11 +340,21 @@ private:
    std::mutex m_autoResolutionMutex; // Started by the logic thread, then used by the render thread
    VRAutoResolution m_autoResolution;
    std::atomic<bool> m_autoResolutionEnabled = false;
+   std::atomic<int> m_fastShadingMode = 0;
+   void UpdateFastShading(const float elapsed, const float gpuMs, const bool isPlaying); // Render thread
+   struct
+   {
+      float time = 0.f; // Time since last switch, in seconds
+      double gpuMs[2] = { 0., 0. }; // Sum of measured GPU time, without/with fast shading
+      int count[2] = { 0, 0 };
+      int nSwitches = 0;
+   } m_shadingComparison;
    void UpdateAutoResolution(const XrFrameState& frameState, const bool isPlaying); // Render thread
    void RequestRefreshRate(const float rate);
    static constexpr int AutoRefreshRateMode = 5;
    std::atomic<bool> m_displayRefreshRateDirty = false;
    float m_autoResolutionLogTime = 0.f;
+   int m_performanceLogCount = 0;
    int64_t m_autoResolutionLastFrame = 0;
 
    // Timings measured by the headset

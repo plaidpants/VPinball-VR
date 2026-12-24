@@ -69,6 +69,7 @@ public:
    {
       m_state.m_rateFailures[m_state.m_rate] = MaxRateFailures;
       m_state.m_rate = max(0, m_state.m_rate - 1);
+      SetStep(m_state.m_stepBeforeRate); // The resolution was selected for the refused rate
    }
 
    // Statistics of the last window, for logging
@@ -158,6 +159,7 @@ private:
 
       bool m_selectRate = false;
       int m_rate = 0;
+      int m_stepBeforeRate = 0;
       std::array<int, Rates.size()> m_rateFailures {};
    };
 
@@ -184,6 +186,7 @@ private:
 
    Change ChangeRate(const int rate, const int step)
    {
+      m_state.m_stepBeforeRate = m_state.m_step;
       if (rate < m_state.m_rate)
          m_state.m_rateFailures[m_state.m_rate]++;
       m_state.m_rate = rate;
@@ -220,7 +223,9 @@ private:
             return ChangeRate(s.m_rate - 1, s.m_step);
          return Change::None;
       }
-      if (s.m_lateWindows < (hasGpu && isLate ? 1 : 2)) // A single hitch must not change the resolution
+      // React at once to a real overload, but not to a few late frames, which are often a single hitch
+      const bool isOverloaded = hasGpu && isLate && (s.m_late > 0.1f || s.m_gpuMs > 0.97f * budget);
+      if (s.m_lateWindows < (isOverloaded ? 1 : 2))
          return Change::None;
       if (!hasGpu)
       {

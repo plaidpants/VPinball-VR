@@ -724,6 +724,24 @@ void VRDevice::SetDisplayRefreshRateMode(int mode)
    m_displayRefreshRateDirty = true; // Applied by the render thread
 }
 
+void VRDevice::LogDisplayRefreshRates() const
+{
+   PFN_xrEnumerateDisplayRefreshRatesFB xrEnumerateDisplayRefreshRatesFB = nullptr;
+   if (!m_displayRefreshRateExtensionSupported
+      || xrGetInstanceProcAddr(m_xrInstance, "xrEnumerateDisplayRefreshRatesFB", (PFN_xrVoidFunction*)&xrEnumerateDisplayRefreshRatesFB) != XR_SUCCESS || xrEnumerateDisplayRefreshRatesFB == nullptr)
+      return;
+   uint32_t count = 0;
+   if (xrEnumerateDisplayRefreshRatesFB(m_session, 0, &count, nullptr) != XR_SUCCESS || count == 0)
+      return;
+   vector<float> rates(count);
+   if (xrEnumerateDisplayRefreshRatesFB(m_session, count, &count, rates.data()) != XR_SUCCESS)
+      return;
+   string list;
+   for (const float rate : rates)
+      list += std::format(" {:.0f}", rate);
+   PLOGI << "Refresh rates offered by the headset:" << list;
+}
+
 void VRDevice::ApplyDisplayRefreshRate()
 {
    if (!m_displayRefreshRateExtensionSupported)
@@ -982,6 +1000,7 @@ void VRDevice::PollEvents()
             ApplyDisplayRefreshRate();
             RequestPerformanceLevels();
             EnablePerformanceMetrics();
+            LogDisplayRefreshRates();
          }
          if (sessionStateChanged->state == XR_SESSION_STATE_STOPPING)
          {

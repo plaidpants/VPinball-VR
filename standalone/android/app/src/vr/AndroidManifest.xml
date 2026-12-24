@@ -27,6 +27,8 @@
     <application>
         <!-- PICO OS: this is a VR application (the menu and the game both run in OpenXR) -->
         <meta-data android:name="pvr.app.type" android:value="vr" />
+        <!-- Without this list, Horizon OS runs the application in compatibility mode, as if the headset was the first Quest (72 Hz only,...) -->
+        <meta-data android:name="com.oculus.supportedDevices" android:value="quest2|questpro|quest3|quest3s" />
 
         <!-- The menu is immersive on both makes: it shows the UI on a curved screen in VR (see VrShell) -->
         <activity android:name="VPinballActivity"

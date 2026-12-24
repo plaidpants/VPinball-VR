@@ -325,6 +325,7 @@ private:
    PFN_xrRequestDisplayRefreshRateFB m_xrRequestDisplayRefreshRateFB = nullptr;
    int m_displayRefreshRateMode = 0;
    void ApplyDisplayRefreshRate();
+   void LogDisplayRefreshRates() const;
 
    Matrix3D m_nextProj[2];
 

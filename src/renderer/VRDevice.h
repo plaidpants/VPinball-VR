@@ -131,6 +131,7 @@
 #include <atomic>
 #include "VRUIPanel.h"
 #include "VRAutoResolution.h"
+#include "VRViewMargin.h"
 
 class MeshBuffer;
 
@@ -219,7 +220,7 @@ public:
    void DiscardVisibilityMask() { m_visibilityMask = nullptr; }
    std::shared_ptr<MeshBuffer> GetVisibilityMask() const { return m_visibilityMask; }
 
-   Matrix3D* GetVisibilityMaskProjs() { return &m_nextProj[0]; }
+   Matrix3D* GetVisibilityMaskProjs() { return &m_visibilityMaskProj[0]; }
 
    // Automatic resolution, adjusted while playing: returns the scale to start with, or the one selected by the user if disabled
    float StartAutoResolution(const Settings& tableSettings);
@@ -333,6 +334,10 @@ private:
    void LogDisplayRefreshRates() const;
 
    Matrix3D m_nextProj[2];
+   Matrix3D m_visibilityMaskProj[2]; // Without the view margin, so that the hidden area is moved to the border of the enlarged image
+   VRViewMargin m_viewMargin;
+   int64_t m_viewMarginLastFrame = 0;
+   void UpdateViewMargin(const XrFrameState& frameState, vector<XrView>& views); // Render thread
 
    // Written by the render thread before requesting a frame to the logic thread, like the view matrices above
    VRUIPanel::HeadState m_uiHead;

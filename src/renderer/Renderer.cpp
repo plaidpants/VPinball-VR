@@ -1665,17 +1665,20 @@ void Renderer::DrawBulbLightBuffer()
          GetBloomBufferTexture(), 19.f); // FIXME kernel size should depend on buffer resolution
       RenderPass * const blurPass2 = m_renderDevice->GetCurrentPass();
       RenderPass * const blurPass1 = blurPass2->m_dependencies[0];
-      constexpr float margin = 0.05f; // margin for the blur
-      blurPass1->m_areaOfInterest.x = renderPass->m_areaOfInterest.x - margin;
-      blurPass1->m_areaOfInterest.y = renderPass->m_areaOfInterest.y - margin;
-      blurPass1->m_areaOfInterest.z = renderPass->m_areaOfInterest.z + margin;
-      blurPass1->m_areaOfInterest.w = renderPass->m_areaOfInterest.w + margin;
-      blurPass2->m_areaOfInterest = blurPass1->m_areaOfInterest;
-      // The vertical pass also reads above and below its area, so the horizontal one must fill these pixels, otherwise undefined content is spread
-      // over the lights (this was hidden when bloom used the same temporary buffer, as it entirely filled it on each frame)
-      const float kernelMargin = 2.f * 11.f / static_cast<float>(GetBloomTmpBufferTexture()->GetHeight()); // 19x19 kernel reads up to 9.3 pixels away
-      blurPass1->m_areaOfInterest.y -= kernelMargin;
-      blurPass1->m_areaOfInterest.w += kernelMargin;
+      if (renderPass->m_areaOfInterest.x != FLT_MAX)
+      {
+         constexpr float margin = 0.05f; // margin for the blur
+         blurPass1->m_areaOfInterest.x = renderPass->m_areaOfInterest.x - margin;
+         blurPass1->m_areaOfInterest.y = renderPass->m_areaOfInterest.y - margin;
+         blurPass1->m_areaOfInterest.z = renderPass->m_areaOfInterest.z + margin;
+         blurPass1->m_areaOfInterest.w = renderPass->m_areaOfInterest.w + margin;
+         blurPass2->m_areaOfInterest = blurPass1->m_areaOfInterest;
+         // The vertical pass also reads above and below its area, so the horizontal one must fill these pixels, otherwise undefined content is spread
+         // over the lights (this was hidden when bloom used the same temporary buffer, as it entirely filled it on each frame)
+         const float kernelMargin = 2.f * 11.f / static_cast<float>(GetBloomTmpBufferTexture()->GetHeight()); // 19x19 kernel reads up to 9.3 pixels away
+         blurPass1->m_areaOfInterest.y -= kernelMargin;
+         blurPass1->m_areaOfInterest.w += kernelMargin;
+      }
    }
 
    // Restore state and render target

@@ -1114,6 +1114,52 @@ void VRDevice::UpdateVisibilityMask(RenderDevice* rd)
    }
 }
 
+// Enlarge the views to avoid black borders when the head turns faster than predicted
+void VRDevice::UpdateViewMargin(const XrFrameState& frameState, vector<XrView>& views)
+{
+   const auto locate = [this, &views](const XrTime time, VRViewMargin::Quat& orientation)
+   {
+      vector<XrView> located(views.size(), { XR_TYPE_VIEW });
+      XrViewState viewState { XR_TYPE_VIEW_STATE };
+      XrViewLocateInfo locateInfo { XR_TYPE_VIEW_LOCATE_INFO };
+      locateInfo.viewConfigurationType = m_viewConfiguration;
+      locateInfo.displayTime = time;
+      locateInfo.space = m_referenceSpace;
+      uint32_t count = 0;
+      if (xrLocateViews(m_session, &locateInfo, &viewState, static_cast<uint32_t>(located.size()), &count, located.data()) != XR_SUCCESS
+         || (viewState.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT) == 0)
+         return false;
+      const XrQuaternionf& q = located[0].pose.orientation;
+      orientation = { q.x, q.y, q.z, q.w };
+      return true;
+   };
+
+   const XrQuaternionf& q = views[0].pose.orientation;
+   const VRViewMargin::Quat predicted { q.x, q.y, q.z, q.w };
+   constexpr XrDuration interval = 10000000; // 10ms
+   VRViewMargin::Quat earlier;
+   const bool hasSpeed = locate(frameState.predictedDisplayTime - interval, earlier);
+   const float elapsed = static_cast<float>(static_cast<double>(frameState.predictedDisplayTime - m_viewMarginLastFrame) * 1e-9);
+   m_viewMarginLastFrame = frameState.predictedDisplayTime;
+   const VRViewMargin::Angles& margin = m_viewMargin.Update(hasSpeed ? earlier : predicted, predicted, static_cast<float>(interval) * 1e-9f, elapsed);
+   constexpr float maxAngle = 1.31f; // 75 degrees
+   for (XrView& view : views)
+   {
+      view.fov.angleLeft = min(view.fov.angleLeft, max(view.fov.angleLeft - margin.left, -maxAngle));
+      view.fov.angleRight = max(view.fov.angleRight, min(view.fov.angleRight + margin.right, maxAngle));
+      view.fov.angleUp = max(view.fov.angleUp, min(view.fov.angleUp + margin.up, maxAngle));
+      view.fov.angleDown = min(view.fov.angleDown, max(view.fov.angleDown - margin.down, -maxAngle));
+   }
+   m_viewMargin.Submitted(frameState.predictedDisplayTime, predicted);
+
+   // Compare the frames that have been displayed with the real orientation of the head
+   VRViewMargin::Frame frame;
+   int64_t lastDisplay;
+   if (m_viewMargin.PopDisplayed(frameState.predictedDisplayTime - 90000000, frameState.predictedDisplayPeriod, frame, lastDisplay))
+      if (VRViewMargin::Quat real; locate(lastDisplay, real))
+         m_viewMargin.AddMeasure(frame, real);
+}
+
 void VRDevice::RenderFrame(RenderDevice* rd, const std::function<void(RenderTarget* vrRenderTarget)>& submitFrame)
 {
    assert(m_session);
@@ -1199,6 +1245,9 @@ void VRDevice::RenderFrame(RenderDevice* rd, const std::function<void(RenderTarg
       }
       if (rendered)
       {
+         const XrFovf headsetFov[2] = { views[0].fov, views[1].fov };
+         UpdateViewMargin(frameState, views);
+
          // The steps that leads to the matrix stack implemented below are the followings, with first matrix being view, 
          // second being projection, i.e. notation is (view) * (projection):
          // - What would be right: (sceneScale * sceneBasis * VPUToWorldScale * viewOffset * view[eye]) * (projection[eye])
@@ -1421,6 +1470,7 @@ void VRDevice::RenderFrame(RenderDevice* rd, const std::function<void(RenderTarg
             XrPosef_ToMatrix3D(&view, &views[eye].pose);
             m_uiHead.m_view[eye] = view;
             view = vpuScale * view * invVpuScale;
+            m_visibilityMaskProj[eye].SetPerspectiveFovRH(headsetFov[eye].angleLeft, headsetFov[eye].angleRight, headsetFov[eye].angleDown, headsetFov[eye].angleUp, zNear, zFar);
             m_nextProj[eye].SetPerspectiveFovRH(views[eye].fov.angleLeft, views[eye].fov.angleRight, views[eye].fov.angleDown, views[eye].fov.angleUp, zNear, zFar);
 
             // View is per eye, must be orthonormal (so every scale must be compensated)
@@ -1446,7 +1496,7 @@ void VRDevice::RenderFrame(RenderDevice* rd, const std::function<void(RenderTarg
                0.5f * (views[0].pose.position.x + views[1].pose.position.x), //
                0.5f * (views[0].pose.position.y + views[1].pose.position.y), //
                0.5f * (views[0].pose.position.z + views[1].pose.position.z) };
-            m_uiHead.m_tanWidth = tanf(views[0].fov.angleRight) - tanf(views[0].fov.angleLeft);
+            m_uiHead.m_tanWidth = tanf(headsetFov[0].angleRight) - tanf(headsetFov[0].angleLeft);
             m_uiHeadValid = m_uiHead.m_tanWidth > 0.f;
          }
 
@@ -1688,6 +1738,9 @@ void VRDevice::UpdateAutoResolution(const XrFrameState& frameState, const bool i
       m_autoResolutionLogTime = 0.f;
       PLOGI << std::format("Performance: {:.1f} ms per frame, scale {:.1f}, late frames: {:.1f}%, GPU: {:.1f} ms, CPU: {:.1f} ms, fast shading: {}, half reflections: {}", static_cast<double>(frameState.predictedDisplayPeriod) * 1e-6,
          m_autoResolution.GetScale(), 100.f * m_autoResolution.GetLate(), gpuMs, QueryPerformanceMetric(m_cpuTimePath), Shader::m_useFastPrograms ? "on" : "off", RenderProbe::m_halfResolutionReflections ? "on" : "off");
+      const VRViewMargin::Stats border = m_viewMargin.PopStats();
+      PLOGI << std::format("View border: {} frames, {} with a head rotation error above 0.5 degree (max {:.1f}), {} not covered by the margin (max {:.1f}), largest margin {:.1f}", border.frames, border.withoutMargin,
+         RADTOANG(border.maxError), border.visible, RADTOANG(max(border.maxVisible, 0.f)), RADTOANG(border.maxMargin));
       if (++m_performanceLogCount % 3 == 1)
          g_pplayer->m_renderer->m_renderDevice->m_logPerformanceDetails = true;
    }

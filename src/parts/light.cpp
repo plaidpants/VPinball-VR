@@ -488,6 +488,10 @@ void Light::Render(const unsigned int renderMask)
    {
       if (!m_d.m_BulbLight || m_d.m_transmissionScale == 0.f || m_desktopBackdrop)
          return;
+   }
+   // In VR, the whole (small) buffer is processed: these bounds are for the light at the surface level while its halo is above, so they may cut it when the head is close
+   if (isLightBuffer && m_renderer->m_stereo3D != STEREO_VR)
+   {
       // Compute projected bounds
       const float radius = m_d.m_falloff;
       float xMin = 1.f, yMin = 1.f, xMax = -1.f, yMax = -1.f;

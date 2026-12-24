@@ -387,7 +387,7 @@ public:
 
    // Draw a table image in an ancillary render context (same as the plugin API DrawImage, but for table images with normalized texture coordinates)
    static void DrawTableImage(VPXRenderContext2D* ctx, ITexManCacheable* const tex, const float u0, const float v0, const float u1, const float v1, const float srcX, const float srcY,
-      const float srcW, const float srcH);
+      const float srcW, const float srcH, const float brightness = 1.f);
 
    // DMD rendering
    bool m_dmdUseLegacyRenderer[7];

@@ -593,7 +593,10 @@ Player::Player(PinTable *const table, const PlayMode playMode)
             && std::ranges::any_of(m_ptable->GetParts(), [](const IEditable *part) { return part->GetItemType() == ItemTypeEnum::eItemDispReel; });
          m_vrDesktopBackdropBackglass = backglassFlashers.empty() && (hasReels || m_ptable->GetImage(m_ptable->m_BG_image[BG_DESKTOP]) != nullptr);
          if (m_vrDesktopBackdropBackglass)
+         {
             PLOGI << "Table not designed for VR, showing its desktop backdrop on the VR backglass";
+            BuildDesktopBackdropBackglass();
+         }
       }
 
       // Tables not designed for VR have no cabinet at all: the playfield would float in the room (visible in mixed reality, where the real room is seen
@@ -673,7 +676,7 @@ Player::Player(PinTable *const table, const PlayMode playMode)
             createBox(L"vr_cabinet_leg"s, legX, legY, -bodyDepth - playfieldClearance - 0.5f * legHeight, legSize, legSize, legHeight);
          }
          // Backbox, behind the playfield top edge, from the cabinet head up to the top of the backglass
-         const float backboxHeight = 0.9f * tableWidth + dmdPanelHeight; // Backglass (1.2 x 0.9 table width) and the standard display under it
+         const float backboxHeight = 1.2f * tableWidth / m_vrBackglassAspect + dmdPanelHeight; // Backglass (1.2 x table width) and the standard display under it
          const float backboxDepth = 0.25f * tableWidth;
          // Down to the playfield level, so that no gap is left between the playfield head and the backbox (like the head of a real cabinet)
          const float backboxTotalHeight = displayBase + backboxHeight;
@@ -688,7 +691,7 @@ Player::Player(PinTable *const table, const PlayMode playMode)
          m_implicitVRBackglass->SetName(m_ptable->GetUniqueName(L"vr_backglass"s));
          constexpr float backglassScale = 1.2f;
          const float backglassWidth = backglassScale * (m_ptable->m_right - m_ptable->m_left);
-         const float backglassHeight = backglassWidth * (float)(3. / 4.);
+         const float backglassHeight = backglassWidth / m_vrBackglassAspect;
          m_implicitVRBackglass->Scale(backglassWidth / flasherWidth, backglassHeight / flasherHeight, Vertex2D {}, true);
          m_implicitVRBackglass->m_d.m_rotX = -90.f;
          m_implicitVRBackglass->m_d.m_height = backglassHeight * 0.5f + displayBase + dmdPanelHeight; // Above the standard DMD if any, like on a real cabinet
@@ -1116,10 +1119,6 @@ Player::Player(PinTable *const table, const PlayMode playMode)
       m_liveUI->PushNotification("** Saving should only be used on test tables as it may break table file **", 10000);
       m_liveUI->PushNotification("This is a an early & unstable version of the Live Editor, only meant for testing.", 10000);
    }
-
-   // Done while loading, since this takes a moment
-   if (m_vrDesktopBackdropBackglass && m_vrDesktopBackdropBackglassEnabled)
-      BuildDesktopBackdropBackglass();
 
    m_progressDialog.SetProgress("Starting..."s, 100);
 
@@ -2735,9 +2734,8 @@ void Player::OnAuxRendererChanged(const unsigned int msgId, void* userData, void
 // is one, otherwise the desktop backdrop, which must be cleaned up since it is a screen overlay leaving room for the playfield view.
 void Player::BuildDesktopBackdropBackglass()
 {
-   m_vrBackdropReady = true;
    m_vrBackdropLayout = BackdropComposer::Layout();
-   m_vrBackdropLayout.width = m_vrBackdropLayout.leftW = EDITOR_BG_WIDTH;
+   m_vrBackdropLayout.width = m_vrBackdropLayout.leftW = EDITOR_BG_WIDTH; // Reels only
    m_vrBackdropLayout.height = m_vrBackdropLayout.bottom = EDITOR_BG_HEIGHT;
    m_vrBackdropLayout.contentW = static_cast<float>(EDITOR_BG_WIDTH);
    m_vrBackdropLayout.contentH = static_cast<float>(EDITOR_BG_HEIGHT);
@@ -2755,16 +2753,22 @@ void Player::BuildDesktopBackdropBackglass()
    {
       return { static_cast<const uint8_t *>(bitmap->datac()), static_cast<int>(bitmap->width()), static_cast<int>(bitmap->height()), bitmap->HasAlpha() ? 4 : 3 };
    };
-   constexpr float panelAspect = static_cast<float>(4. / 3.);
-   constexpr unsigned int panelW = 1440, panelH = 1080;
 
    // Score reels, in backdrop units (they are placed on the desktop backdrop, so another picture can not be used with them)
    vector<BackdropComposer::Rect> windows;
    if (m_ptable->GetEMReelsEnabled())
       for (IEditable *const part : m_ptable->GetParts())
          if (part->GetItemType() == ItemTypeEnum::eItemDispReel)
-            static_cast<const DispReel *>(part)->ForEachReel(
-               [&windows](float x, float y, float w, float h, float, float, float, float) { windows.push_back({ x, y, x + w, y + h }); });
+         {
+            // Same layout as DispReel::ForEachReel, which is only available after the renderer has been set up
+            const DispReelData &reel = static_cast<const DispReel *>(part)->m_d;
+            const float spacing = max(0.f, reel.m_reelspacing), width = max(0.f, reel.m_width), height = max(0.f, reel.m_height);
+            for (int i = 0; i < reel.m_reelcount; i++)
+            {
+               const float x = reel.m_v1.x + spacing + static_cast<float>(i) * (width + spacing), y = reel.m_v1.y + spacing;
+               windows.push_back({ x, y, x + width, y + height });
+            }
+         }
 
    Texture *const backdrop = m_ptable->GetImage(m_ptable->m_BG_image[BG_DESKTOP]);
    std::shared_ptr<const BaseTexture> source;
@@ -2784,7 +2788,7 @@ void Player::BuildDesktopBackdropBackglass()
          const std::shared_ptr<const BaseTexture> bitmap = decode(image);
          if (bitmap == nullptr || !bitmap->IsOpaque())
             continue;
-         const BackdropComposer::Layout layout = BackdropComposer::Analyze(toImage(bitmap), panelAspect);
+         const BackdropComposer::Layout layout = BackdropComposer::Analyze(toImage(bitmap));
          if (layout.rightW > 0) // Another split overlay, not a full picture
             continue;
          source = bitmap;
@@ -2798,7 +2802,7 @@ void Player::BuildDesktopBackdropBackglass()
       source = decode(backdrop);
       sourceName = backdrop->m_name;
       if (source)
-         m_vrBackdropLayout = BackdropComposer::Analyze(toImage(source), panelAspect);
+         m_vrBackdropLayout = BackdropComposer::Analyze(toImage(source));
    }
    if (source == nullptr)
    {
@@ -2810,6 +2814,10 @@ void Player::BuildDesktopBackdropBackglass()
    const float sx = static_cast<float>(layout.width) / static_cast<float>(EDITOR_BG_WIDTH), sy = static_cast<float>(layout.height) / static_cast<float>(EDITOR_BG_HEIGHT);
    for (BackdropComposer::Rect &window : windows)
       window = { window.x0 * sx, window.y0 * sy, window.x1 * sx, window.y1 * sy };
+   // Real backglasses are slightly wider than high: give the panel the proportions of the art, within what a backbox may look like
+   m_vrBackglassAspect = clamp(layout.aspect, 1.05f, 1.5f);
+   constexpr unsigned int panelH = 1200;
+   const unsigned int panelW = static_cast<unsigned int>(static_cast<float>(panelH) * m_vrBackglassAspect) & ~3u;
    const std::shared_ptr<BaseTexture> picture = BaseTexture::Create(panelW, panelH, BaseTexture::SRGB);
    if (picture == nullptr)
       return;
@@ -2818,10 +2826,10 @@ void Player::BuildDesktopBackdropBackglass()
    picture->SetIsOpaque(true);
    m_vrBackdropPicture = picture;
 
-   PLOGI << "VR backglass: made from image '" << sourceName << "' " << layout.width << 'x' << layout.height << ", left part 0.." << layout.leftW << ", right part " << layout.rightX << ".."
-         << (layout.rightX + layout.rightW) << ", rows " << layout.top << ".." << layout.bottom << (layout.duplicate ? ", 2 copies" : layout.overlap ? ", overlapping parts" : ", no overlap")
-         << " (match " << layout.score << "), right part at " << layout.shiftX << ',' << layout.shiftY << " scale " << layout.scaleX << ", panel use " << layout.panelW << 'x' << layout.panelH
-         << ", " << windows.size() << " reels";
+   PLOGI << "VR backglass: made from image '" << sourceName << "' " << layout.width << 'x' << layout.height << ", left part " << layout.leftX << ".." << (layout.leftX + layout.leftW)
+         << ", right part " << layout.rightX << ".." << (layout.rightX + layout.rightW) << ", rows " << layout.top << ".." << layout.bottom
+         << (layout.overlap ? ", overlapping" : ", no overlap") << " (match " << layout.score << "), right part at " << layout.shiftX << ',' << layout.shiftY << " scale " << layout.scaleX
+         << ", aspect " << layout.aspect << ", " << windows.size() << " reels";
    #ifdef __ANDROID__
    // Small previews of the source and of the result, to be able to check from the log how the art of a table is handled
    for (const auto &[label, preview] : { std::make_pair("source", source->GetPreview(480)), std::make_pair("result", picture->GetPreview(360)) })
@@ -2947,17 +2955,16 @@ int MSGPIAPI Player::RenderDesktopBackdrop(VPXRenderContext2D *ctx, void *contex
    Player *const me = static_cast<Player *>(context);
    if (!me->m_vrDesktopBackdropBackglassEnabled)
       return 0;
-   if (!me->m_vrBackdropReady)
-      me->BuildDesktopBackdropBackglass();
    const BackdropComposer::Layout &layout = me->m_vrBackdropLayout;
 
+   constexpr float backglassLight = 1.8f; // The glass is lit from behind: brighter than a sheet of paper
    // Everything is placed relatively to the panel
    ctx->srcWidth = 1.f;
    ctx->srcHeight = 1.f;
    bool rendered = false;
    if (me->m_vrBackdropPicture)
    {
-      Renderer::DrawTableImage(ctx, me->m_vrBackdropPicture.get(), 0.f, 0.f, 1.f, 1.f, 0.f, 0.f, 1.f, 1.f);
+      Renderer::DrawTableImage(ctx, me->m_vrBackdropPicture.get(), 0.f, 0.f, 1.f, 1.f, 0.f, 0.f, 1.f, 1.f, backglassLight);
       rendered = true;
    }
 
@@ -2974,10 +2981,10 @@ int MSGPIAPI Player::RenderDesktopBackdrop(VPXRenderContext2D *ctx, void *contex
          continue;
       reel->ForEachReel([&](float x, float y, float w, float h, float u0, float v0, float u1, float v1)
          {
-            if (layout.IsInBand(x * sx))
-               return; // In the removed band
+            if (layout.IsOutside(x * sx) || y * sy >= static_cast<float>(layout.bottom))
+               return; // Not on the art
             const BackdropComposer::Rect r = layout.ToPanel({ x * sx, y * sy, (x + w) * sx, (y + h) * sy });
-            Renderer::DrawTableImage(ctx, image, u0, v0, u1, v1, r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
+            Renderer::DrawTableImage(ctx, image, u0, v0, u1, v1, r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0, backglassLight);
             rendered = true;
          });
    }

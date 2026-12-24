@@ -1193,7 +1193,7 @@ void Renderer::SetupShaders()
    if (m_isRoomLightOn)
    {
       const float tableLight = m_envIrradiance * envEmissionScale_TexWidth.x;
-      const float fill = max(0.f, 0.5f * m_roomLight.m_level - tableLight);
+      const float fill = max(0.f, m_roomLight.m_level - tableLight);
       constexpr float ambientPart = 0.4f; // The remaining part comes from the lamps, which gives some shape to the parts
       const float ambient = fill * ambientPart / static_cast<float>(MAX_LIGHT_SOURCES);
       roomAmbientRange = vec4(ambient, ambient, ambient, 20000.f); // Far enough for the falloff to be the natural one
@@ -3371,7 +3371,7 @@ void Renderer::DrawImage(VPXRenderContext2D* ctx, VPXTexture texture, const floa
 }
 
 void Renderer::DrawTableImage(VPXRenderContext2D* ctx, ITexManCacheable* const tex, const float u0, const float v0, const float u1, const float v1, const float srcX, const float srcY,
-   const float srcW, const float srcH)
+   const float srcW, const float srcH, const float brightness)
 {
    assert(g_pplayer && g_pplayer->m_renderer && ctx->rendererData == &g_pplayer->m_renderer->m_ancillaryRenderSetup);
    const bool isLinearOutput = g_pplayer->m_renderer->m_ancillaryRenderSetup.isOutputLinear;
@@ -3383,7 +3383,7 @@ void Renderer::DrawTableImage(VPXRenderContext2D* ctx, ITexManCacheable* const t
    rdl->SetRenderState(RenderState::DESTBLEND, RenderState::INVSRC_ALPHA);
    rdl->SetRenderState(RenderState::BLENDOP, RenderState::BLENDOP_ADD);
    rdl->SetRenderState(RenderState::ALPHABLENDENABLE, tex->IsOpaque() ? RenderState::RS_FALSE : RenderState::RS_TRUE);
-   rdl->m_basicShader->SetVector(ShaderUniform::staticColor_Alpha, 1.f, 1.f, 1.f, 1.f);
+   rdl->m_basicShader->SetVector(ShaderUniform::staticColor_Alpha, brightness, brightness, brightness, 1.f);
    // Same as DrawImage: force linear (no sRGB decoding) when rendering in sRGB colorspace
    rdl->m_basicShader->SetTexture(ShaderUniform::tex_base_color, tex, !isLinearOutput);
    const float vx1 = srcX / ctx->srcWidth;

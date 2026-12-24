@@ -327,7 +327,7 @@ public:
    bool m_vrDesktopBackdropBackglass = false; // The table can show its desktop backdrop (image & EM reels) on the implicit VR backglass (table not designed for VR)
    bool m_vrDesktopBackdropBackglassEnabled = true; // User setting (PlayerVR.DesktopBackdropBackglass), live
    void BuildDesktopBackdropBackglass();
-   bool m_vrBackdropReady = false; // The members below are built on first use
+   float m_vrBackglassAspect = static_cast<float>(4. / 3.); // Width / height of the standard VR backglass
    BackdropComposer::Layout m_vrBackdropLayout; // How the desktop backdrop is laid out on the backglass
    std::shared_ptr<BaseTexture> m_vrBackdropPicture; // Backglass picture rebuilt from the table images
    Flasher *m_implicitVRDMD = nullptr; // Standard VR DMD for tables without their own 3D display (or with all of them hidden)

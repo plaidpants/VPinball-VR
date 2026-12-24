@@ -326,6 +326,15 @@ public:
    bool m_implicitVRBackglassUserEnabled = false; // User setting (PlayerVR.AddBackglass): show the standard VR backglass, if something renders in it
    bool m_vrDesktopBackdropBackglass = false; // The table can show its desktop backdrop (image & EM reels) on the implicit VR backglass (table not designed for VR)
    bool m_vrDesktopBackdropBackglassEnabled = true; // User setting (PlayerVR.DesktopBackdropBackglass), live
+   struct VRBackbox // Parts of the standard backbox, see UpdateVRBackbox
+   {
+      Primitive *body = nullptr, *inside = nullptr, *left = nullptr, *right = nullptr, *top = nullptr, *bottom = nullptr, *rail = nullptr;
+      vector<Primitive *> speakers;
+      float wall = 0.f, glassHeight = 0.f, panelHeight = 0.f;
+   } m_vrBackbox;
+   bool m_vrBackboxHasDisplay = true; // The machine has a display under the glass
+   COLORREF m_vrCabinetColor = RGB(10, 10, 10); // Of the standard cabinet
+   void UpdateVRBackbox();
    void BuildDesktopBackdropBackglass();
    float m_vrBackglassAspect = static_cast<float>(4. / 3.); // Width / height of the standard VR backglass
    BackdropComposer::Layout m_vrBackdropLayout; // How the desktop backdrop is laid out on the backglass

@@ -1206,11 +1206,7 @@ void Renderer::SetupShaders()
       }
       PLOGI << "Room light: table light " << tableLight << " (environment " << m_envIrradiance << " x " << m_table->m_envEmissionScale << ", scene lighting "
             << m_sceneLighting.GetGlobalEmissionScale() << "), adding " << fill;
-      // The ball also gets it, it is otherwise lit by its environment
-      m_renderDevice->m_ballShader->SetVector(ShaderUniform::cAmbient_LightRange, //
-         amb_lr.x * m_sceneLighting.GetGlobalEmissionScale() + ambient, //
-         amb_lr.y * m_sceneLighting.GetGlobalEmissionScale() + ambient, //
-         amb_lr.z * m_sceneLighting.GetGlobalEmissionScale() + ambient, m_table->m_lightRange);
+      // Not applied to the ball: it already mirrors the brighter playfield, and its shader would add the ambient once for each of its 10 lights, as a grey haze
    }
    m_renderDevice->m_basicShader->SetVector(ShaderUniform::cAmbient_LightRange, &roomAmbientRange);
 

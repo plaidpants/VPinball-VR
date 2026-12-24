@@ -78,7 +78,8 @@ object TableDownloadQueue {
     private lateinit var context: Context
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) // Everything but transfers runs on the main thread
     private val prefs by lazy { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
-    private val workDir by lazy { File(context.cacheDir, "archive_download") }
+    // Not in the cache folder: Android empties it at any time to get some space, even while downloading
+    private val workDir by lazy { File(context.noBackupFilesDir, "archive_download") }
 
     private val _entries = MutableStateFlow<List<ArchiveTableEntry>>(emptyList())
     val entries: StateFlow<List<ArchiveTableEntry>> = _entries.asStateFlow()

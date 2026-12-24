@@ -530,6 +530,7 @@ Player::Player(PinTable *const table, const PlayMode playMode)
       // Tables with their own VR cabinet/backglass must be left untouched: they are detected by the usual VR part names (VR..., PinCab...) or
       // VR room switches in their script, and only flashers lying low (under the glass, not already standing at backglass height) are moved.
       bool isVRTable = hasOwnDisplay;
+      Vertex2D backglassSize(0.f, 0.f); // Size of the glass, for the backbox around it
       if (!isVRTable)
       {
          const string script = lowerCase(m_ptable->m_script_text);
@@ -572,6 +573,7 @@ Player::Player(PinTable *const table, const PlayMode playMode)
             const Vertex2D groupCenter = 0.5f * (minBound + maxBound);
             const float panelBottom = displayBase + dmdPanelHeight;
             const float panelHeight = scale * (maxBound.y - minBound.y);
+            backglassSize = Vertex2D(scale * (maxBound.x - minBound.x), panelHeight);
             for (Flasher *const flasher : backglassFlashers)
             {
                flasher->Scale(scale, scale, groupCenter, false);
@@ -628,17 +630,22 @@ Player::Player(PinTable *const table, const PlayMode playMode)
          const float tableLength = m_ptable->m_bottom - m_ptable->m_top;
          const float bodyHeight = max(100.f, m_ptable->m_groundToLockbarHeight - m_ptable->m_glassBottomHeight); // Playfield to ground
          constexpr float sideThickness = 25.f; // Roughly 1/2" of wood on each side
-         // Dark cabinet material (primitives are shaded from their material, the default one being the editor's purple)
-         Material *const cabinetMaterial = new Material();
-         cabinetMaterial->m_name = "vr_cabinet"s;
-         cabinetMaterial->m_cBase = RGB(0, 0, 0); // Black cabinet
-         cabinetMaterial->m_cGlossy = RGB(20, 20, 20); // Slight sheen, so that the edges are still readable
-         cabinetMaterial->m_cClearcoat = RGB(0, 0, 0);
-         cabinetMaterial->m_fRoughness = 0.6f;
-         m_ptable->AddMaterial(cabinetMaterial); // May rename it to keep names unique
-         const string cabinetMaterialName = cabinetMaterial->m_name;
+         auto createMaterial = [this](const string &name, const COLORREF base, const COLORREF glossy, const float roughness) -> string
+         {
+            Material *const material = new Material(); // Primitives are shaded from their material, the default one being the editor's purple
+            material->m_name = name;
+            material->m_cBase = base;
+            material->m_cGlossy = glossy;
+            material->m_cClearcoat = RGB(0, 0, 0);
+            material->m_fRoughness = roughness;
+            m_ptable->AddMaterial(material); // May rename it to keep names unique
+            return material->m_name;
+         };
+         const string cabinetMaterialName = createMaterial("vr_cabinet"s, m_vrCabinetColor, RGB(20, 20, 20), 0.6f); // Slight sheen, so that the edges are still readable
+         const string blackMaterialName = createMaterial("vr_cabinet_black"s, RGB(6, 6, 6), RGB(20, 20, 20), 0.6f);
+         const string trimMaterialName = createMaterial("vr_cabinet_trim"s, RGB(48, 48, 50), RGB(90, 90, 90), 0.75f);
          m_ptable->SetupLookUpTables(true); // Materials are looked up through a hashtable while playing, which was built before we added ours
-         auto createBox = [this, &cabinetMaterialName](const wstring &name, float centerX, float centerY, float centerZ, float sizeX, float sizeY, float sizeZ) -> Primitive *
+         auto createBox = [this](const wstring &name, const string &material, float centerX, float centerY, float centerZ, float sizeX, float sizeY, float sizeZ) -> Primitive *
          {
             Primitive *const box = (Primitive *)EditableRegistry::CreateAndInit(ItemTypeEnum::eItemPrimitive, m_ptable, 0.f, 0.f);
             if (box == nullptr)
@@ -648,7 +655,7 @@ Player::Player(PinTable *const table, const PlayMode playMode)
             box->m_d.m_Sides = 4; // Axis aligned box (unit cube scaled by size, see CalculateBuiltinOriginal)
             box->m_d.m_vPosition.Set(centerX, centerY, centerZ);
             box->m_d.m_vSize.Set(sizeX, sizeY, sizeZ);
-            box->m_d.m_szMaterial = cabinetMaterialName;
+            box->m_d.m_szMaterial = material;
             box->m_d.m_disableLightingTop = 0.f; // Fully shaded by the scene lights
             box->m_d.m_collidable = false;
             box->m_d.m_toy = true;
@@ -665,7 +672,7 @@ Player::Player(PinTable *const table, const PlayMode playMode)
          const float legHeight = bodyHeight - bodyDepth;
          // Kept slightly under the playfield, so that the box does not fight with the playfield surface for the same depth (visible as dark patches on the art)
          constexpr float playfieldClearance = 10.f;
-         createBox(L"vr_cabinet"s, centerX, 0.5f * (m_ptable->m_top + m_ptable->m_bottom), -0.5f * bodyDepth - playfieldClearance, //
+         createBox(L"vr_cabinet"s, cabinetMaterialName, centerX, 0.5f * (m_ptable->m_top + m_ptable->m_bottom), -0.5f * bodyDepth - playfieldClearance, //
             cabinetWidth, tableLength + 2.f * sideThickness, bodyDepth);
          // Legs at the 4 corners, of the usual 2"x2" section, slightly inset
          constexpr float legSize = INCHESTOVPU(2.f);
@@ -673,15 +680,59 @@ Player::Player(PinTable *const table, const PlayMode playMode)
          {
             const float legX = ((corner & 1) ? m_ptable->m_right + sideThickness - 0.5f * legSize : m_ptable->m_left - sideThickness + 0.5f * legSize);
             const float legY = ((corner & 2) ? m_ptable->m_bottom + sideThickness - 0.5f * legSize : m_ptable->m_top - sideThickness + 0.5f * legSize);
-            createBox(L"vr_cabinet_leg"s, legX, legY, -bodyDepth - playfieldClearance - 0.5f * legHeight, legSize, legSize, legHeight);
+            createBox(L"vr_cabinet_leg"s, trimMaterialName, legX, legY, -bodyDepth - playfieldClearance - 0.5f * legHeight, legSize, legSize, legHeight);
          }
-         // Backbox, behind the playfield top edge, from the cabinet head up to the top of the backglass
-         const float backboxHeight = 1.2f * tableWidth / m_vrBackglassAspect + dmdPanelHeight; // Backglass (1.2 x table width) and the standard display under it
-         const float backboxDepth = 0.25f * tableWidth;
-         // Down to the playfield level, so that no gap is left between the playfield head and the backbox (like the head of a real cabinet)
-         const float backboxTotalHeight = displayBase + backboxHeight;
-         createBox(L"vr_backbox"s, centerX, m_ptable->m_top - 0.5f * backboxDepth - 2.f, //
-            0.5f * backboxTotalHeight, 1.2f * tableWidth + 0.5f * sideThickness, backboxDepth, backboxTotalHeight);
+         // Backbox: like on a real machine, a wooden box standing on the cabinet head and overhanging the playfield a bit, open at the front, with the glass and
+         // the display set back inside of it. The height of its parts is set in UpdateVRBackbox, since it depends on the machine having a display or not.
+         constexpr float wall = 32.f; // 3/4" plywood
+         constexpr float overhang = 45.f; // How far the box goes in front of the glass
+         const float backboxDepth = 0.36f * tableWidth; // Behind the glass
+         if (backglassSize.x <= 0.f)
+            backglassSize = Vertex2D(1.2f * tableWidth, 1.2f * tableWidth / m_vrBackglassAspect);
+         const float openingWidth = max(backglassSize.x, 1.05f * tableWidth); // The speakers stand on both sides of the display
+         const float outerWidth = openingWidth + 2.f * wall;
+         const float front = m_ptable->m_top + overhang;
+         m_vrBackbox.wall = wall;
+         m_vrBackbox.glassHeight = backglassSize.y;
+         m_vrBackbox.panelHeight = dmdPanelHeight;
+         const float frontCenter = 0.5f * (front + m_ptable->m_top - 8.f), frontDepth = front - m_ptable->m_top + 8.f;
+         m_vrBackbox.body = createBox(L"vr_backbox"s, cabinetMaterialName, centerX, m_ptable->m_top - 8.f - 0.5f * backboxDepth, 0.f, outerWidth, backboxDepth, 1.f);
+         m_vrBackbox.inside = createBox(L"vr_backbox_inside"s, blackMaterialName, centerX, m_ptable->m_top - 6.f, 0.f, openingWidth, 6.f, 1.f); // Black behind the glass and the display
+         m_vrBackbox.left = createBox(L"vr_backbox_left"s, cabinetMaterialName, centerX - 0.5f * (openingWidth + wall), frontCenter, 0.f, wall, frontDepth, 1.f);
+         m_vrBackbox.right = createBox(L"vr_backbox_right"s, cabinetMaterialName, centerX + 0.5f * (openingWidth + wall), frontCenter, 0.f, wall, frontDepth, 1.f);
+         m_vrBackbox.top = createBox(L"vr_backbox_top"s, cabinetMaterialName, centerX, frontCenter, 0.f, openingWidth, frontDepth, wall);
+         m_vrBackbox.bottom = createBox(L"vr_backbox_bottom"s, cabinetMaterialName, centerX, frontCenter, 0.f, openingWidth, frontDepth, wall);
+         // Metal rail holding the glass, above the speaker panel
+         constexpr float railDepth = 18.f;
+         m_vrBackbox.rail = createBox(L"vr_backbox_rail"s, trimMaterialName, centerX, m_ptable->m_top + 0.5f * railDepth, 0.f, openingWidth, railDepth, 12.f);
+         // Between the cabinet and the backbox, no wider than the cabinet
+         createBox(L"vr_backbox_neck"s, blackMaterialName, centerX, m_ptable->m_top - 8.f - 0.4f * backboxDepth, 0.5f * displayBase, cabinetWidth, 0.8f * backboxDepth, displayBase);
+         // Speakers, on both sides of the display
+         const float displayWidth = 0.7f * tableWidth;
+         const float speakerSize = min(0.72f * dmdPanelHeight, 0.42f * (openingWidth - displayWidth));
+         if (speakerSize > 20.f)
+            for (int side = -1; side <= 1; side += 2)
+            {
+               const float x = centerX + 0.25f * static_cast<float>(side) * (openingWidth + displayWidth);
+               const auto createDisc = [&](const string &material, const float size, const float height)
+               {
+                  Primitive *const disc = createBox(L"vr_backbox_speaker"s, material, x, m_ptable->m_top - 4.f + 0.5f * height, 0.f, size, size, height);
+                  if (disc)
+                  {
+                     disc->m_d.m_Sides = 32; // Round
+                     disc->m_d.m_aRotAndTra[0] = 90.f; // Facing the player
+                     disc->Translate(Vertex2D(0.f, 0.f)); // Rebuild the mesh with its new number of sides
+                     m_vrBackbox.speakers.push_back(disc);
+                  }
+               };
+               createDisc(trimMaterialName, speakerSize, 8.f);
+               createDisc(blackMaterialName, 0.86f * speakerSize, 11.f);
+               createDisc(trimMaterialName, 0.3f * speakerSize, 14.f);
+            }
+         // Until a display is found while playing, rely on the script to know if there will be one (electromechanical machines only have score reels)
+         const string script = lowerCase(m_ptable->m_script_text);
+         m_vrBackboxHasDisplay = !m_vrDesktopBackdropBackglass || script.find("vpinmame") != string::npos || script.find("loadvpm") != string::npos;
+         UpdateVRBackbox();
          PLOGI << "Table has no VR cabinet, adding a standard one (" << m_implicitVRCabinetParts.size() << " parts)";
       }
 
@@ -1371,6 +1422,7 @@ Player::~Player()
    }
 
    m_tableVRDisplays.clear();
+   m_vrBackbox = VRBackbox();
    for (Primitive *const cabinetPart : m_implicitVRCabinetParts)
       if (FindIndexOf(m_ptable->GetParts(), (IEditable *)cabinetPart) != -1)
          m_ptable->RemovePart(cabinetPart);
@@ -2493,8 +2545,13 @@ void Player::PrepareFrame()
    {
       static const string dmdLink = "ctrl://default/display?dmd_only=1"s;
       static const string segLink = "ctrl://default/seg?id=0"s;
-      const bool hasDisplay = tableDisplayVisible || m_resURIResolver.GetDisplayState(dmdLink).state.frame != nullptr || m_resURIResolver.GetSegDisplayState(segLink).state.frame != nullptr;
+      const bool hasDisplay = m_vrBackboxHasDisplay || tableDisplayVisible || m_resURIResolver.GetDisplayState(dmdLink).state.frame != nullptr || m_resURIResolver.GetSegDisplayState(segLink).state.frame != nullptr;
       m_implicitVRBackglass->m_d.m_height = m_implicitVRBackglassBaseHeight + (hasDisplay ? m_implicitVRDMDPanelHeight : 0.f);
+      if (hasDisplay != m_vrBackboxHasDisplay)
+      {
+         m_vrBackboxHasDisplay = hasDisplay;
+         UpdateVRBackbox();
+      }
    }
 
    // Update visually animated parts (e.g. primitives, reels, gates, lights, bumper-skirts, hittargets, etc)
@@ -2826,6 +2883,35 @@ void Player::BuildDesktopBackdropBackglass()
    picture->SetIsOpaque(true);
    m_vrBackdropPicture = picture;
 
+   // Paint the cabinet in a dark tone of the main color of the art, like the sides of most machines
+   {
+      constexpr int bins = 18;
+      float weight[bins] = {}, sum[bins][3] = {};
+      const uint8_t *const pixels = static_cast<const uint8_t *>(picture->datac());
+      for (size_t i = 0; i < static_cast<size_t>(panelW) * panelH; i += 37)
+      {
+         const uint8_t *const p = pixels + i * 3;
+         const int hi = max(p[0], max(p[1], p[2])), lo = min(p[0], min(p[1], p[2]));
+         if (hi < 60 || (hi - lo) * 5 < hi * 2) // Too dark or too grey to have a color
+            continue;
+         const float range = static_cast<float>(hi - lo);
+         float hue = hi == p[0] ? static_cast<float>(p[1] - p[2]) / range : hi == p[1] ? 2.f + static_cast<float>(p[2] - p[0]) / range : 4.f + static_cast<float>(p[0] - p[1]) / range;
+         if (hue < 0.f)
+            hue += 6.f;
+         const int bin = clamp(static_cast<int>(hue * static_cast<float>(bins) / 6.f), 0, bins - 1);
+         weight[bin] += range;
+         for (int c = 0; c < 3; c++)
+            sum[bin][c] += range * static_cast<float>(p[c]);
+      }
+      const int main = static_cast<int>(std::max_element(weight, weight + bins) - weight);
+      const float peak = max(sum[main][0], max(sum[main][1], sum[main][2]));
+      if (peak > 0.f)
+      {
+         const auto tone = [&](const int c) { return static_cast<int>(12.f + 68.f * sum[main][c] / peak); };
+         m_vrCabinetColor = RGB(tone(0), tone(1), tone(2));
+      }
+   }
+
    PLOGI << "VR backglass: made from image '" << sourceName << "' " << layout.width << 'x' << layout.height << ", left part " << layout.leftX << ".." << (layout.leftX + layout.leftW)
          << ", right part " << layout.rightX << ".." << (layout.rightX + layout.rightW) << ", rows " << layout.top << ".." << layout.bottom
          << (layout.overlap ? ", overlapping" : ", no overlap") << " (match " << layout.score << "), right part at " << layout.shiftX << ',' << layout.shiftY << " scale " << layout.scaleX
@@ -2842,6 +2928,34 @@ void Player::BuildDesktopBackdropBackglass()
       }
    }
    #endif
+}
+
+// Place the parts of the standard backbox around the glass and the display (if any) under it
+void Player::UpdateVRBackbox()
+{
+   const auto place = [](Primitive *const part, const float bottom, const float top)
+   {
+      if (part == nullptr)
+         return;
+      part->m_d.m_vPosition.z = 0.5f * (bottom + top);
+      part->m_d.m_vSize.z = top - bottom;
+   };
+   const float wall = m_vrBackbox.wall, base = m_vrDisplayBase;
+   const float glassBottom = base + (m_vrBackboxHasDisplay ? m_vrBackbox.panelHeight : 0.f), glassTop = glassBottom + m_vrBackbox.glassHeight;
+   place(m_vrBackbox.body, base - wall, glassTop + wall);
+   place(m_vrBackbox.inside, base, glassTop);
+   place(m_vrBackbox.left, base, glassTop + wall);
+   place(m_vrBackbox.right, base, glassTop + wall);
+   place(m_vrBackbox.top, glassTop, glassTop + wall);
+   place(m_vrBackbox.bottom, base, base + 14.f); // Kept above the parts at the head of the playfield
+   place(m_vrBackbox.rail, glassBottom - 9.f, glassBottom + 3.f);
+   if (m_vrBackbox.rail)
+      m_vrBackbox.rail->m_d.m_visible = m_vrBackboxHasDisplay;
+   for (Primitive *const speaker : m_vrBackbox.speakers)
+   {
+      speaker->m_d.m_vPosition.z = base + 0.5f * m_vrBackbox.panelHeight;
+      speaker->m_d.m_visible = m_vrBackboxHasDisplay;
+   }
 }
 
 // In mixed reality, the real room is composited wherever the scene did not write depth. Flashers are blended light effects which never

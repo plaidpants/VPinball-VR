@@ -188,11 +188,7 @@ Renderer::Renderer(PinTable* const table, VPX::Window* wnd, VideoSyncMode& syncM
    m_pOffscreenBackBufferTexture2 = m_pOffscreenBackBufferTexture1->Duplicate("BackBuffer2"s, false);
 
    // Initialize shaders
-   m_renderDevice->m_basicShader->SetVector(ShaderUniform::w_h_height, (float)(1.0 / (double)GetMSAABackBufferTexture()->GetWidth()), (float)(1.0 / (double)GetMSAABackBufferTexture()->GetHeight()), 0.0f, 0.0f);
-   m_renderDevice->m_ballShader->SetVector(ShaderUniform::w_h_disableLighting,
-      1.5f / (float)GetPreviousBackBufferTexture()->GetWidth(), // UV Offset for sampling reflections
-      1.5f / (float)GetPreviousBackBufferTexture()->GetHeight(),
-      0.f, 0.f);
+   SetupRenderSizeUniforms();
    DisableBallLighting(m_table->m_settings.GetPlayer_DisableLightingForBalls());
 
    // alloc bloom tex at 1/4 x 1/4 res (allows for simple HQ downscale of clipped input while saving memory)
@@ -202,6 +198,13 @@ Renderer::Renderer(PinTable* const table, VPX::Window* wnd, VideoSyncMode& syncM
       GetBackBufferTexture()->GetColorFormat(),
       false, 1, "Fatal Error: unable to create bloom buffer!");
    m_pBloomTmpBufferTexture = m_pBloomBufferTexture->Duplicate("BloomBuffer2"s);
+   if (g_isMobile)
+   {
+      // Blurring at half this size needs 4 times less pixels, each with a much smaller kernel, for the same result
+      m_pBloomSmallTexture = new RenderTarget(m_renderDevice, GetBackBufferTexture()->m_type, "BloomSmall1"s, m_renderWidth / 8, m_renderHeight / 8, GetBackBufferTexture()->GetColorFormat(), false, 1,
+         "Fatal Error: unable to create bloom buffer!");
+      m_pBloomSmallTmpTexture = m_pBloomSmallTexture->Duplicate("BloomSmall2"s);
+   }
 
    // These three assets are shipped with the application, so failing to load one means a broken install rather than
    // a table problem. So no fall back, rather fail/crash on startup
@@ -359,10 +362,23 @@ Renderer::~Renderer()
    delete m_pOffscreenBackBufferTexture2;
    delete m_pBloomBufferTexture;
    delete m_pBloomTmpBufferTexture;
+   delete m_pBloomSmallTexture;
+   delete m_pBloomSmallTmpTexture;
    delete m_pPostProcessRenderTarget1;
    delete m_pPostProcessRenderTarget2;
    delete m_pReflectionBufferTexture;
    delete m_pMotionBlurBufferTexture;
+   for (const ResolutionTargets& targets : m_unusedTargets)
+   {
+      delete targets.m_backBuffer1;
+      delete targets.m_backBuffer2;
+      delete targets.m_ao1;
+      delete targets.m_ao2;
+      delete targets.m_postProcess1;
+      delete targets.m_postProcess2;
+      delete targets.m_reflection;
+      delete targets.m_motionBlur;
+   }
    delete m_pOffscreenVRLeft;
    delete m_pOffscreenVRRight;
    for (int window = 0; window <= VPXWindowId::VPXWINDOW_Topper; window++)
@@ -463,6 +479,55 @@ void Renderer::SwapBackBufferRenderTargets()
    RenderTarget* tmp = m_pOffscreenBackBufferTexture1;
    m_pOffscreenBackBufferTexture1 = m_pOffscreenBackBufferTexture2;
    m_pOffscreenBackBufferTexture2 = tmp;
+}
+
+void Renderer::SetupRenderSizeUniforms()
+{
+   m_renderDevice->m_basicShader->SetVector(ShaderUniform::w_h_height, (float)(1.0 / (double)GetMSAABackBufferTexture()->GetWidth()), (float)(1.0 / (double)GetMSAABackBufferTexture()->GetHeight()), 0.0f, 0.0f);
+   const vec4 prev = m_renderDevice->m_ballShader->GetVector(ShaderUniform::w_h_disableLighting);
+   m_renderDevice->m_ballShader->SetVector(ShaderUniform::w_h_disableLighting,
+      1.5f / (float)GetPreviousBackBufferTexture()->GetWidth(), // UV Offset for sampling reflections
+      1.5f / (float)GetPreviousBackBufferTexture()->GetHeight(),
+      prev.z, 0.f);
+}
+
+bool Renderer::SetRenderScale(const float scale)
+{
+   const int width = (int)((float)m_renderWidth * scale);
+   const int height = (int)((float)m_renderHeight * scale);
+   if (width == GetBackBufferTexture()->GetWidth() && height == GetBackBufferTexture()->GetHeight())
+      return false;
+   assert(m_pOffscreenMSAABackBufferTexture == nullptr); // BGFX only, which resolves MSAA by itself
+
+   const ResolutionTargets current { m_pOffscreenBackBufferTexture1, m_pOffscreenBackBufferTexture2, m_pAORenderTarget1, m_pAORenderTarget2, m_pPostProcessRenderTarget1,
+      m_pPostProcessRenderTarget2, m_pReflectionBufferTexture, m_pMotionBlurBufferTexture };
+   ResolutionTargets next {};
+   const auto it = std::ranges::find_if(m_unusedTargets, [width, height](const ResolutionTargets& t) { return t.m_backBuffer1->GetWidth() == width && t.m_backBuffer1->GetHeight() == height; });
+   if (it != m_unusedTargets.end())
+   {
+      next = *it;
+      m_unusedTargets.erase(it);
+   }
+   else
+   {
+      PLOGI << "Creating render targets for " << width << 'x' << height;
+      next.m_backBuffer1 = new RenderTarget(m_renderDevice, current.m_backBuffer1->m_type, "BackBuffer1"s, width, height, current.m_backBuffer1->GetColorFormat(), true,
+         current.m_backBuffer1->GetMSAASamples(), "Fatal Error: unable to create offscreen back buffer");
+      next.m_backBuffer2 = next.m_backBuffer1->Duplicate("BackBuffer2"s, false);
+   }
+   m_unusedTargets.push_back(current);
+   m_pOffscreenBackBufferTexture1 = next.m_backBuffer1;
+   m_pOffscreenBackBufferTexture2 = next.m_backBuffer2;
+   m_pAORenderTarget1 = next.m_ao1;
+   m_pAORenderTarget2 = next.m_ao2;
+   m_pPostProcessRenderTarget1 = next.m_postProcess1;
+   m_pPostProcessRenderTarget2 = next.m_postProcess2;
+   m_pReflectionBufferTexture = next.m_reflection;
+   m_pMotionBlurBufferTexture = next.m_motionBlur;
+   for (RenderProbe* const probe : m_table->m_vrenderprobe)
+      probe->SetRenderResolution(current.m_backBuffer1->GetWidth(), current.m_backBuffer1->GetHeight(), width, height);
+   SetupRenderSizeUniforms();
+   return true;
 }
 
 RenderTarget* Renderer::GetPostProcessRenderTarget1()
@@ -2104,6 +2169,31 @@ bool Renderer::IsBloomEnabled() const
    return !m_bloomOff && (m_table->m_bloom_strength > 0.0f) && (g_pplayer->GetInfoMode() <= IF_DYNAMIC_ONLY);
 }
 
+void Renderer::BlurBloomBuffer()
+{
+   if (m_pBloomSmallTexture == nullptr)
+   {
+      m_renderDevice->DrawGaussianBlur(GetBloomBufferTexture(), GetBloomTmpBufferTexture(), GetBloomBufferTexture(), 39.f);
+      return;
+   }
+   RenderState initial_state;
+   m_renderDevice->CopyRenderStates(true, initial_state);
+   m_renderDevice->ResetRenderState();
+   m_renderDevice->SetRenderState(RenderState::ALPHABLENDENABLE, RenderState::RS_FALSE);
+   m_renderDevice->SetRenderState(RenderState::CULLMODE, RenderState::CULL_NONE);
+   m_renderDevice->SetRenderState(RenderState::ZWRITEENABLE, RenderState::RS_FALSE);
+   m_renderDevice->SetRenderState(RenderState::ZENABLE, RenderState::RS_FALSE);
+   m_renderDevice->m_FBShader->SetTextureNull(ShaderUniform::tex_fb_filtered);
+   m_renderDevice->SetRenderTarget("Bloom Downsample"s, m_pBloomSmallTexture, false);
+   m_renderDevice->AddRenderTargetDependency(GetBloomBufferTexture());
+   m_renderDevice->m_FBShader->SetTexture(ShaderUniform::tex_fb_filtered, GetBloomBufferTexture()->GetColorSampler());
+   m_renderDevice->m_FBShader->SetVector(ShaderUniform::w_h_height, (float)(1.0 / GetBloomBufferTexture()->GetWidth()), (float)(1.0 / GetBloomBufferTexture()->GetHeight()), 1.0f, 1.0f);
+   m_renderDevice->m_FBShader->SetTechnique(ShaderTechnique::fb_copy); // Bilinear filtering averages the 2x2 texels of each pixel
+   m_renderDevice->DrawFullscreenTexturedQuad(m_renderDevice->m_FBShader);
+   m_renderDevice->CopyRenderStates(false, initial_state);
+   m_renderDevice->DrawGaussianBlur(m_pBloomSmallTexture, m_pBloomSmallTmpTexture, m_pBloomSmallTexture, 13.f); // Closest to 39x39 at twice the size
+}
+
 void Renderer::UpdateBloom(RenderTarget* renderedRT)
 {
    if (!IsBloomEnabled())
@@ -2138,10 +2228,7 @@ void Renderer::UpdateBloom(RenderTarget* renderedRT)
       m_renderDevice->DrawTexturedQuad(m_renderDevice->m_FBShader, shiftedVerts);
    }
 
-   m_renderDevice->DrawGaussianBlur(
-      GetBloomBufferTexture(), 
-      GetBloomTmpBufferTexture(),
-      GetBloomBufferTexture(), 39.f); // FIXME kernel size should depend on buffer resolution
+   BlurBloomBuffer(); // FIXME kernel size should depend on buffer resolution
 
    if (g_pplayer->GetProfilingMode() == PF_ENABLED)
       m_gpu_profiler.Timestamp(GTS_Bloom);
@@ -2350,8 +2437,8 @@ void Renderer::SetupTonemapping(RenderTarget* renderedRT, RenderTarget* tonemapR
 
    if (m_table->m_bloom_strength > 0.0f && !m_bloomOff)
    {
-      m_renderDevice->AddRenderTargetDependency(GetBloomBufferTexture());
-      m_renderDevice->m_FBShader->SetTexture(ShaderUniform::tex_bloom, GetBloomBufferTexture()->GetColorSampler());
+      m_renderDevice->AddRenderTargetDependency(GetBlurredBloomTexture());
+      m_renderDevice->m_FBShader->SetTexture(ShaderUniform::tex_bloom, GetBlurredBloomTexture()->GetColorSampler());
    }
 
    if (useAO)
@@ -2377,7 +2464,7 @@ void Renderer::SetupTonemapping(RenderTarget* renderedRT, RenderTarget* tonemapR
    }
    else if (infoMode == IF_LIGHT_BUFFER_ONLY)
    {
-      renderedRT = GetBloomBufferTexture();
+      renderedRT = GetBlurredBloomTexture();
       m_renderDevice->AddRenderTargetDependency(renderedRT);
       m_renderDevice->m_FBShader->SetTexture(ShaderUniform::tex_fb_unfiltered, renderedRT->GetColorSampler());
       m_renderDevice->m_FBShader->SetTexture(ShaderUniform::tex_fb_filtered, renderedRT->GetColorSampler());
@@ -2422,7 +2509,7 @@ void Renderer::SetupTonemapping(RenderTarget* renderedRT, RenderTarget* tonemapR
       (pin != nullptr) ? 1.f : 0.f, /* LUT colorgrade */
       0.f);
    if (IsBloomEnabled())
-      m_renderDevice->AddRenderTargetDependency(GetBloomBufferTexture());
+      m_renderDevice->AddRenderTargetDependency(GetBlurredBloomTexture());
    m_renderDevice->m_FBShader->SetVector(ShaderUniform::w_h_height,
       (float)(1.0 / (double)render_w), (float)(1.0 / (double)render_h),
       jitter, // radical_inverse(jittertime) * 11.0f,
@@ -2937,8 +3024,21 @@ RenderTarget* Renderer::ApplyStereo(RenderTarget* renderedRT, RenderTarget* outp
 
 void Renderer::RenderFrame()
 {
+   // Follow the resolution selected from the speed of the previous frames
+   RenderTarget* previousFrame = nullptr;
+   #if defined(ENABLE_XR) && defined(ENABLE_BGFX)
+   if (m_stereo3D == STEREO_VR && g_pplayer->m_vrDevice->IsAutoResolutionEnabled())
+   {
+      RenderTarget* const lastRender = GetBackBufferTexture();
+      if (SetRenderScale(g_pplayer->m_vrDevice->GetAutoResolutionScale()))
+         previousFrame = lastRender; // The previous frame was not rendered at the new resolution
+   }
+   #endif
+
    // Keep previous render as a reflection probe for ball reflection and for hires motion blur
    SwapBackBufferRenderTargets();
+   if (previousFrame == nullptr)
+      previousFrame = GetPreviousBackBufferTexture();
 
    // Setup initial MVP to setup shaders and rendering
    if (m_stereo3D != STEREO_VR)
@@ -2980,7 +3080,7 @@ void Renderer::RenderFrame()
    }
    // We don't need to set the dependency on the previous frame render as this would be a cross frame dependency which does not have any meaning since dependencies are resolved per frame
    // m_renderDevice->AddRenderTargetDependency(m_renderDevice->GetPreviousBackBufferTexture());
-   m_renderDevice->m_ballShader->SetTexture(ShaderUniform::tex_ball_playfield, GetPreviousBackBufferTexture()->GetColorSampler());
+   m_renderDevice->m_ballShader->SetTexture(ShaderUniform::tex_ball_playfield, previousFrame->GetColorSampler());
 
    // If using static prerendering, apply nudging by shaking the screen (otherwise, apply table displacement)
    if (!m_disableStaticPrepass && m_visualNudgeStrength > 0.0f && g_pplayer->m_playMode != Player::PlayMode::CaptureAttract)
@@ -3523,7 +3623,7 @@ void Renderer::RenderAncillaryWindow(VPXWindowId window, const VPX::RenderOutput
    // already sampled with this region cleared, so without this dependency the sorter may run it before
    // the bloom sample and bloom bleeds the content into the region. No-op if bloom did not run.
    if (output.GetMode() == VPX::RenderOutput::OM_EMBEDDED)
-      rd->AddRenderTargetDependency(GetBloomBufferTexture());
+      rd->AddRenderTargetDependency(GetBlurredBloomTexture());
 
    rd->ResetRenderState();
    if (output.GetMode() == VPX::RenderOutput::OM_WINDOW)

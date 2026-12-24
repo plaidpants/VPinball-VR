@@ -251,7 +251,7 @@ PropEnum(PlayerVR, AskToTurnOn, "Enable VR"s, "Ask to turn on VR"s, int, 0, "Ena
 #else
 PropEnum(PlayerVR, AskToTurnOn, "Enable VR"s, "Ask to turn on VR"s, int, 2, "Enabled"s, "Autodetect"s, "Disabled"s);
 #endif
-PropEnum(PlayerVR, DisplayRefreshRate, "Headset Refresh Rate"s, "Refresh rate requested from the headset when supported. Lower rates give the renderer more time per frame and avoid reprojected frames on standalone headsets"s, int, 0, "Runtime default"s, "72 Hz"s, "80 Hz"s, "90 Hz"s, "120 Hz"s);
+PropEnum(PlayerVR, DisplayRefreshRate, "Headset Refresh Rate"s, "Refresh rate requested from the headset when supported. Lower rates give the renderer more time per frame and avoid reprojected frames on standalone headsets.\nAutomatic needs 'Automatic Resolution', and selects the fastest rate the table can hold"s, int, 0, "Runtime default"s, "72 Hz"s, "80 Hz"s, "90 Hz"s, "120 Hz"s, "Automatic (72 to 120 Hz)"s);
 PropFloatDyn(PlayerVR, Orientation, "View orientation"s, "VR view orientation"s, -180.f, 180.f, 0.f);
 PropFloatDyn(PlayerVR, TableX, "View Offset X"s, "VR view X offset"s, -100.f, 100.f, 0.f);
 PropFloatDyn(PlayerVR, TableY, "View Offset Y"s, "VR view Y offset"s, -100.f, 100.f, 0.f);
@@ -269,11 +269,7 @@ PropBool(PlayerVR, DesktopBackdropBackglass, "Backglass from Desktop Backdrop"s,
 PropFloatDyn(PlayerVR, ControllerCabYOffset, "Cabinet Y Offset"s, "Y offset to apply when using controller view centering"s, -150.f, 50.f, 0.f);
 PropFloatDyn(PlayerVR, ControllerLockbarScale, "Lockbar size ratio"s, "Lockbar size ratio to apply when using controller view centering"s, 0.5f, 2.0f, 1.f);
 PropFloatUnbounded(PlayerVR, ResFactor, "ResFactor"s, ""s, -1.f); // Ratio of the headset maximum resolution, or -1 for the resolution recommended by the headset (1680x1760 per eye on Quest 3S, where 2048x2048 is GPU limited to 45-60 FPS)
-PropBool(PlayerVR, AutoResolution, "Automatic Resolution"s, "Measure the speed of each table while playing, and lower its resolution the next time it is played if it is not smooth.\nReplaces 'Full Scene Anti Aliasing', and is switched off by changing it. Switch off then on to start again for this table"s, g_isMobile);
-PropFloat(PlayerVR, AutoResolutionScale, "Automatic Resolution Scale"s, "Resolution scale selected for a table by 'Automatic Resolution'"s, 0.5f, 1.f, 1.f);
-PropFloat(PlayerVR, AutoResolutionRate, "Automatic Resolution Rate"s, "Speed measured before the last change of 'Automatic Resolution'"s, -1.f, 1.f, 0.f);
-PropFloat(PlayerVR, AutoResolutionScaleMR, "Automatic Resolution Scale (Mixed Reality)"s, "Resolution scale selected for a table by 'Automatic Resolution' in mixed reality"s, 0.5f, 1.f, 1.f);
-PropFloat(PlayerVR, AutoResolutionRateMR, "Automatic Resolution Rate (Mixed Reality)"s, "Speed measured before the last change of 'Automatic Resolution' in mixed reality"s, -1.f, 1.f, 0.f);
+PropBool(PlayerVR, AutoResolution, "Automatic Resolution"s, "Adjust the resolution while playing to keep the table smooth: lowered when the headset can not follow (multiball,...), raised back when it can.\nReplaces 'Full Scene Anti Aliasing', and is switched off by changing it"s, g_isMobile);
 PropBool(PlayerVR, LockFeetToGround, "Lock Feet to Ground"s, "Lock cabinet feet to ground. This usually feels more natural (avoid floating cabinet) but may be deactivated for example for playing mini flipper seated at a desk."s, true);
 
 // Physics override profiles

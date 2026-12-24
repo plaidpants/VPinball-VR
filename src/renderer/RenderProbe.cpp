@@ -73,6 +73,28 @@ void RenderProbe::RenderRelease()
    m_dynamicRT = nullptr;
    delete m_blurRT;
    m_blurRT = nullptr;
+   for (const ResolutionTargets& targets : m_unusedTargets)
+   {
+      delete targets.m_prerenderRT;
+      delete targets.m_dynamicRT;
+      delete targets.m_blurRT;
+   }
+   m_unusedTargets.clear();
+}
+
+void RenderProbe::SetRenderResolution(const int prevWidth, const int prevHeight, const int width, const int height)
+{
+   if (m_blurRT || m_prerenderRT || m_dynamicRT)
+      m_unusedTargets.push_back({ prevWidth, prevHeight, m_blurRT, m_prerenderRT, m_dynamicRT });
+   m_blurRT = m_prerenderRT = m_dynamicRT = nullptr; // Lazily created if there is none for this resolution
+   const auto it = std::ranges::find_if(m_unusedTargets, [width, height](const ResolutionTargets& targets) { return targets.m_width == width && targets.m_height == height; });
+   if (it != m_unusedTargets.end())
+   {
+      m_blurRT = it->m_blurRT;
+      m_prerenderRT = it->m_prerenderRT;
+      m_dynamicRT = it->m_dynamicRT;
+      m_unusedTargets.erase(it);
+   }
 }
 
 void RenderProbe::MarkDirty()

@@ -64,6 +64,7 @@ public:
    void PreRenderStatic(); // Allows to precompute static parts
    RenderTarget* Render(const unsigned int renderMask); // Lazily update render probe and returns it
    void RenderRelease();
+   void SetRenderResolution(const int prevWidth, const int prevHeight, const int width, const int height); // Select the render targets matching the main one, keeping the others to allow switching back
 
    static const string PLAYFIELD_REFLECTION_RENDERPROBE_NAME;
 
@@ -96,6 +97,14 @@ private:
    RenderTarget* m_blurRT = nullptr;
    RenderTarget* m_prerenderRT = nullptr;
    RenderTarget* m_dynamicRT = nullptr;
+   struct ResolutionTargets
+   {
+      int m_width, m_height; // Size of the main render target
+      RenderTarget* m_blurRT;
+      RenderTarget* m_prerenderRT;
+      RenderTarget* m_dynamicRT;
+   };
+   vector<ResolutionTargets> m_unusedTargets;
    RenderPass* m_finalPass = nullptr; // Pass after roughness has been applied
    RenderPass* m_copyPass = nullptr; // Pass that performs the screen space copy
 };

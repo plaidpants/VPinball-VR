@@ -221,12 +221,11 @@ public:
 
    Matrix3D* GetVisibilityMaskProjs() { return &m_nextProj[0]; }
 
-   // Automatic resolution: returns the scale to use for the given table and start measuring its speed, or the one selected by the user if disabled
+   // Automatic resolution, adjusted while playing: returns the scale to start with, or the one selected by the user if disabled
    float StartAutoResolution(const Settings& tableSettings);
-   // Scale selected for the given table, for the mode (virtual or mixed reality) used by this session
-   float GetAutoResolutionScale(const Settings& tableSettings) const { return m_autoResolutionMR ? tableSettings.GetPlayerVR_AutoResolutionScaleMR() : tableSettings.GetPlayerVR_AutoResolutionScale(); }
-   // Update the settings of the table from the measured speed, for the next time it is played
-   void UpdateAutoResolution(Settings& tableSettings) const;
+   bool IsAutoResolutionEnabled() const { return m_autoResolutionEnabled; }
+   void SetAutoResolutionEnabled(const bool enabled) { m_autoResolutionEnabled = enabled; } // Applied immediately, the current resolution being kept when disabled
+   float GetAutoResolutionScale() const { return m_autoResolution.GetScale(); }
 
    // Get the per eye transforms from UI pixels to clip space, returns false if the headset was not located yet
    bool GetUIMatrices(const bool interactive, const float uiWidth, const float uiHeight, Matrix3D uiToClip[2]);
@@ -334,9 +333,23 @@ private:
    bool m_uiHeadValid = false;
    VRUIPanel m_uiPanel;
 
+   std::mutex m_autoResolutionMutex; // Started by the logic thread, then used by the render thread
    VRAutoResolution m_autoResolution;
-   bool m_autoResolutionEnabled = false;
-   bool m_autoResolutionMR = false; // Resolution of this session was selected for mixed reality, where the headset gives less performance
+   std::atomic<bool> m_autoResolutionEnabled = false;
+   void UpdateAutoResolution(const XrFrameState& frameState, const bool isPlaying); // Render thread
+   void RequestRefreshRate(const float rate);
+   static constexpr int AutoRefreshRateMode = 5;
+   std::atomic<bool> m_displayRefreshRateDirty = false;
+   float m_autoResolutionLogTime = 0.f;
+   int64_t m_autoResolutionLastFrame = 0;
+
+   // Timings measured by the headset
+   bool m_performanceMetricsExtensionSupported = false;
+   PFN_xrQueryPerformanceMetricsCounterMETA m_xrQueryPerformanceMetricsCounterMETA = nullptr;
+   XrPath m_gpuTimePath = XR_NULL_PATH;
+   XrPath m_cpuTimePath = XR_NULL_PATH;
+   void EnablePerformanceMetrics();
+   float QueryPerformanceMetric(const XrPath path) const; // 0 if not available
 
    bool m_debugUtilsExtensionSupported = false;
    XrDebugUtilsMessengerEXT m_debugUtilsMessenger = XR_NULL_HANDLE;

@@ -277,6 +277,22 @@ private:
    RenderTarget* GetPreviousBackBufferTexture() const { return m_pOffscreenBackBufferTexture2; } // Same as back buffer but for previous frame
    void SwapBackBufferRenderTargets();
 
+   // Render targets depending on the render resolution, kept when it is changed while playing to be able to switch back without any allocation
+   struct ResolutionTargets
+   {
+      RenderTarget* m_backBuffer1;
+      RenderTarget* m_backBuffer2;
+      RenderTarget* m_ao1;
+      RenderTarget* m_ao2;
+      RenderTarget* m_postProcess1;
+      RenderTarget* m_postProcess2;
+      RenderTarget* m_reflection;
+      RenderTarget* m_motionBlur;
+   };
+   vector<ResolutionTargets> m_unusedTargets;
+   bool SetRenderScale(const float scale); // Returns true if the render targets were changed
+   void SetupRenderSizeUniforms();
+
    RenderTarget* m_pAORenderTarget1 = nullptr;
    RenderTarget* m_pAORenderTarget2 = nullptr;
    RenderTarget* GetAORenderTarget(int idx);
@@ -299,6 +315,12 @@ private:
    RenderTarget* m_pBloomTmpBufferTexture = nullptr;
    RenderTarget* GetBloomBufferTexture() const { return m_pBloomBufferTexture; }
    RenderTarget* GetBloomTmpBufferTexture() const { return m_pBloomTmpBufferTexture; }
+
+   // Half sized copies of the bloom buffers, used for a faster blur on mobile GPUs (null if not used)
+   RenderTarget* m_pBloomSmallTexture = nullptr;
+   RenderTarget* m_pBloomSmallTmpTexture = nullptr;
+   RenderTarget* GetBlurredBloomTexture() const { return m_pBloomSmallTexture ? m_pBloomSmallTexture : m_pBloomBufferTexture; }
+   void BlurBloomBuffer(); // From GetBloomBufferTexture() to GetBlurredBloomTexture()
 
    RenderTarget* m_pOffscreenVRLeft = nullptr;
    RenderTarget* m_pOffscreenVRRight = nullptr;

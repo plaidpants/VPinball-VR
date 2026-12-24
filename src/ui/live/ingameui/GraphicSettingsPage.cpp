@@ -257,8 +257,8 @@ void GraphicSettingsPage::BuildPage()
       [this]()
       {
          #if defined(ENABLE_XR)
-         if (const Settings& settings = m_player->m_ptable->m_settings; m_player->IsVR() && settings.GetPlayerVR_AutoResolution())
-            return m_player->m_vrDevice->GetAutoResolutionScale(settings);
+         if (m_player->IsVR() && m_player->m_vrDevice->IsAutoResolutionEnabled())
+            return m_player->m_vrDevice->GetAutoResolutionScale();
          #endif
          return m_player->m_ptable->m_settings.GetPlayer_AAFactor();
       }, //
@@ -269,6 +269,7 @@ void GraphicSettingsPage::BuildPage()
          if (m_player->IsVR() && m_player->m_ptable->m_settings.GetPlayerVR_AutoResolution())
          {
             m_player->m_ptable->m_settings.SetPlayerVR_AutoResolution(false, false);
+            m_player->m_vrDevice->SetAutoResolutionEnabled(false);
             message = "Automatic resolution was switched off. "s + message;
          }
          #endif
@@ -284,16 +285,8 @@ void GraphicSettingsPage::BuildPage()
          [this]() { return m_player->m_ptable->m_settings.GetPlayerVR_AutoResolution(); }, //
          [this](bool v)
          {
-            Settings& tableSettings = m_player->m_ptable->m_settings;
-            if (v && !tableSettings.GetPlayerVR_AutoResolution())
-            { // Start again from full resolution
-               tableSettings.ResetPlayerVR_AutoResolutionScale();
-               tableSettings.ResetPlayerVR_AutoResolutionRate();
-               tableSettings.ResetPlayerVR_AutoResolutionScaleMR();
-               tableSettings.ResetPlayerVR_AutoResolutionRateMR();
-            }
-            tableSettings.SetPlayerVR_AutoResolution(v, false);
-            m_notificationId = m_player->m_liveUI->PushNotification("This change will be applied after restarting the player."s, 3000, m_notificationId);
+            m_player->m_ptable->m_settings.SetPlayerVR_AutoResolution(v, false);
+            m_player->m_vrDevice->SetAutoResolutionEnabled(v);
          }));
    }
    #endif

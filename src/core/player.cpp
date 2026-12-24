@@ -1133,11 +1133,6 @@ Player::~Player()
 
    m_pluginManager.UnloadPlugins();
 
-   #if defined(ENABLE_XR)
-   if (m_vrDevice)
-      m_vrDevice->UpdateAutoResolution(m_ptable->m_settings);
-   #endif
-
    // Save modified settings if any
    m_ptable->m_settings.Save();
 

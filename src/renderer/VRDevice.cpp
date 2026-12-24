@@ -231,7 +231,9 @@ VRDevice::VRDevice(const Settings& settings)
       if (!hasGraphicBackend)
          return;
 
+      #ifndef __ANDROID__ // Copying the depth buffer is expensive on tiled GPUs, for a small benefit (and would need to be scaled when not rendering at full resolution)
       m_depthExtensionSupported = EnableExtensionIfSupported(XR_KHR_COMPOSITION_LAYER_DEPTH_EXTENSION_NAME);
+      #endif
       m_colorSpaceExtensionSupported = EnableExtensionIfSupported(XR_FB_COLOR_SPACE_EXTENSION_NAME);
       m_visibilityMaskExtensionSupported = EnableExtensionIfSupported(XR_KHR_VISIBILITY_MASK_EXTENSION_NAME);
       #if BX_PLATFORM_WINDOWS
@@ -245,6 +247,7 @@ VRDevice::VRDevice(const Settings& settings)
       EnableExtensionIfSupported("XR_BD_controller_interaction");
       m_displayRefreshRateExtensionSupported = EnableExtensionIfSupported(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
       m_displayRefreshRateMode = settings.GetPlayerVR_DisplayRefreshRate();
+      m_performanceMetricsExtensionSupported = EnableExtensionIfSupported(XR_META_PERFORMANCE_METRICS_EXTENSION_NAME);
       #ifdef DEBUG
          m_debugUtilsExtensionSupported = EnableExtensionIfSupported(XR_EXT_DEBUG_UTILS_EXTENSION_NAME);
       #endif
@@ -711,18 +714,21 @@ void VRDevice::RequestPerformanceLevels()
    PLOGI << "Requested high CPU/GPU levels (results: " << cpu << ", " << gpu << ')';
 }
 
+// Last resolution and refresh rate selected, to start the next table from them
+static float s_autoResolutionScale = 0.8f;
+static float s_autoRefreshRate = 72.f;
+
 void VRDevice::SetDisplayRefreshRateMode(int mode)
 {
    m_displayRefreshRateMode = mode;
-   if (m_sessionRunning)
-      ApplyDisplayRefreshRate();
+   m_displayRefreshRateDirty = true; // Applied by the render thread
 }
 
 void VRDevice::ApplyDisplayRefreshRate()
 {
    if (!m_displayRefreshRateExtensionSupported)
       return;
-   static constexpr float rates[] = { 0.f, 72.f, 80.f, 90.f, 120.f };
+   const float rates[] = { 0.f, 72.f, 80.f, 90.f, 120.f, s_autoRefreshRate };
    const float requested = rates[clamp(m_displayRefreshRateMode, 0, static_cast<int>(std::size(rates)) - 1)];
    float rate = 0.f;
    if (m_xrGetDisplayRefreshRateFB(m_session, &rate) == XR_SUCCESS && rate > 0.f && g_pplayer && g_pplayer->m_playfieldWnd)
@@ -975,6 +981,7 @@ void VRDevice::PollEvents()
             m_sessionRunning = true;
             ApplyDisplayRefreshRate();
             RequestPerformanceLevels();
+            EnablePerformanceMetrics();
          }
          if (sessionStateChanged->state == XR_SESSION_STATE_STOPPING)
          {
@@ -1150,10 +1157,7 @@ void VRDevice::RenderFrame(RenderDevice* rd, const std::function<void(RenderTarg
    if (!sessionActive || !frameState.shouldRender)
       rendered = false;
 
-   // The headset lowers its CPU/GPU levels in mixed reality, so only measure the mode for which the resolution was selected
-   if (m_autoResolutionEnabled)
-      m_autoResolution.AddFrame(frameState.predictedDisplayTime, frameState.predictedDisplayPeriod,
-         rendered && m_sessionState == XR_SESSION_STATE_FOCUSED && g_pplayer->IsPlaying(false) && m_passthroughEnabled == m_autoResolutionMR);
+   UpdateAutoResolution(frameState, rendered && m_sessionState == XR_SESSION_STATE_FOCUSED && g_pplayer->IsPlaying(false));
 
    if (rendered)
    {
@@ -1577,35 +1581,94 @@ void VRDevice::RecenterTable()
 #if defined(ENABLE_XR)
 float VRDevice::StartAutoResolution(const Settings& tableSettings)
 {
+   const std::lock_guard lock(m_autoResolutionMutex);
    m_autoResolutionEnabled = tableSettings.GetPlayerVR_AutoResolution();
-   m_autoResolutionMR = m_passthroughExtensionSupported && tableSettings.GetPlayerVR_UsePassthroughColor();
-   const float scale = m_autoResolutionEnabled ? GetAutoResolutionScale(tableSettings) : tableSettings.GetPlayer_AAFactor();
-   PLOGI << "Automatic resolution: " << (m_autoResolutionEnabled ? "enabled" : "disabled") << (m_autoResolutionMR ? " (mixed reality)" : " (virtual reality)") << ", scale: " << scale;
+   m_autoResolution.Start(s_autoResolutionScale, m_displayRefreshRateMode == AutoRefreshRateMode, s_autoRefreshRate);
+   const float scale = m_autoResolutionEnabled ? GetAutoResolutionScale() : tableSettings.GetPlayer_AAFactor();
+   PLOGI << "Automatic resolution: " << (m_autoResolutionEnabled ? "enabled" : "disabled") << ", starting at scale: " << scale;
    return scale;
 }
 
-void VRDevice::UpdateAutoResolution(Settings& tableSettings) const
+void VRDevice::UpdateAutoResolution(const XrFrameState& frameState, const bool isPlaying)
 {
-   // The user may have changed the settings while playing
-   if (!m_autoResolutionEnabled || !tableSettings.GetPlayerVR_AutoResolution())
-      return;
-   const float rate = m_autoResolution.GetRate();
-   const VRAutoResolution::State current { GetAutoResolutionScale(tableSettings),
-      m_autoResolutionMR ? tableSettings.GetPlayerVR_AutoResolutionRateMR() : tableSettings.GetPlayerVR_AutoResolutionRate() };
-   const VRAutoResolution::State next = VRAutoResolution::Next(current, rate);
-   PLOGI << "Automatic resolution: measured speed: " << rate << " of the display rate, scale: " << current.m_scale << " -> " << next.m_scale;
-   if (next == current)
-      return;
-   if (m_autoResolutionMR)
+   const std::lock_guard lock(m_autoResolutionMutex);
+   if (m_displayRefreshRateDirty.exchange(false))
    {
-      tableSettings.SetPlayerVR_AutoResolutionScaleMR(next.m_scale, true);
-      tableSettings.SetPlayerVR_AutoResolutionRateMR(next.m_previousRate, true);
+      m_autoResolution.SetSelectRate(m_displayRefreshRateMode == AutoRefreshRateMode, s_autoRefreshRate);
+      ApplyDisplayRefreshRate();
    }
-   else
+   const float gpuMs = isPlaying ? QueryPerformanceMetric(m_gpuTimePath) : 0.f;
+   if (m_autoResolutionEnabled)
    {
-      tableSettings.SetPlayerVR_AutoResolutionScale(next.m_scale, true);
-      tableSettings.SetPlayerVR_AutoResolutionRate(next.m_previousRate, true);
+      const float prevScale = m_autoResolution.GetScale();
+      const VRAutoResolution::Change change = m_autoResolution.AddFrame({ frameState.predictedDisplayTime, frameState.predictedDisplayPeriod, gpuMs, isPlaying });
+      if (change != VRAutoResolution::Change::None)
+      {
+         PLOGI << std::format("Automatic resolution: scale {:.1f} -> {:.1f}, {:.0f} Hz (late frames: {:.1f}%, GPU: {:.1f} ms)", //
+            prevScale, m_autoResolution.GetScale(), m_autoResolution.GetRate(), 100.f * m_autoResolution.GetLate(), m_autoResolution.GetGpuMs());
+         s_autoResolutionScale = m_autoResolution.GetScale();
+      }
+      if (change == VRAutoResolution::Change::Rate)
+         RequestRefreshRate(m_autoResolution.GetRate());
    }
+
+   // Log the state from time to time, to be able to analyze performance
+   const float elapsed = static_cast<float>(static_cast<double>(frameState.predictedDisplayTime - m_autoResolutionLastFrame) * 1e-9);
+   m_autoResolutionLastFrame = frameState.predictedDisplayTime;
+   if (isPlaying && elapsed > 0.f && elapsed < 1.f)
+      m_autoResolutionLogTime += elapsed;
+   if (m_autoResolutionLogTime >= 10.f)
+   {
+      m_autoResolutionLogTime = 0.f;
+      PLOGI << std::format("Performance: {:.1f} ms per frame, scale {:.1f}, late frames: {:.1f}%, GPU: {:.1f} ms, CPU: {:.1f} ms", static_cast<double>(frameState.predictedDisplayPeriod) * 1e-6,
+         m_autoResolution.GetScale(), 100.f * m_autoResolution.GetLate(), gpuMs, QueryPerformanceMetric(m_cpuTimePath));
+   }
+}
+
+void VRDevice::RequestRefreshRate(const float rate)
+{
+   if (!m_displayRefreshRateExtensionSupported)
+   {
+      m_autoResolution.RateRefused();
+      return;
+   }
+   const XrResult result = m_xrRequestDisplayRefreshRateFB(m_session, rate);
+   if (result == XR_SUCCESS)
+   {
+      s_autoRefreshRate = rate;
+      return;
+   }
+   PLOGW << "Headset refused refresh rate " << rate << " Hz (result: " << result << ')';
+   m_autoResolution.RateRefused();
+}
+
+void VRDevice::EnablePerformanceMetrics()
+{
+   if (!m_performanceMetricsExtensionSupported)
+      return;
+   PFN_xrSetPerformanceMetricsStateMETA xrSetPerformanceMetricsStateMETA = nullptr;
+   OPENXR_CHECK(xrGetInstanceProcAddr(m_xrInstance, "xrSetPerformanceMetricsStateMETA", (PFN_xrVoidFunction*)&xrSetPerformanceMetricsStateMETA), "Failed to get xrSetPerformanceMetricsStateMETA.");
+   OPENXR_CHECK(xrGetInstanceProcAddr(m_xrInstance, "xrQueryPerformanceMetricsCounterMETA", (PFN_xrVoidFunction*)&m_xrQueryPerformanceMetricsCounterMETA), "Failed to get xrQueryPerformanceMetricsCounterMETA.");
+   if (xrSetPerformanceMetricsStateMETA == nullptr || m_xrQueryPerformanceMetricsCounterMETA == nullptr)
+      return;
+   XrPerformanceMetricsStateMETA state { XR_TYPE_PERFORMANCE_METRICS_STATE_META };
+   state.enabled = XR_TRUE;
+   const XrResult result = xrSetPerformanceMetricsStateMETA(m_session, &state);
+   PLOGI << "Headset performance metrics: " << (result == XR_SUCCESS ? "enabled" : "not available");
+   if (result != XR_SUCCESS)
+      return;
+   xrStringToPath(m_xrInstance, "/perfmetrics_meta/app/gpu_frametime", &m_gpuTimePath);
+   xrStringToPath(m_xrInstance, "/perfmetrics_meta/app/cpu_frametime", &m_cpuTimePath);
+}
+
+float VRDevice::QueryPerformanceMetric(const XrPath path) const
+{
+   if (path == XR_NULL_PATH || m_xrQueryPerformanceMetricsCounterMETA == nullptr)
+      return 0.f;
+   XrPerformanceMetricsCounterMETA counter { XR_TYPE_PERFORMANCE_METRICS_COUNTER_META };
+   if (m_xrQueryPerformanceMetricsCounterMETA(m_session, path, &counter) != XR_SUCCESS || (counter.counterFlags & XR_PERFORMANCE_METRICS_COUNTER_FLOAT_VALUE_VALID_BIT_META) == 0)
+      return 0.f;
+   return counter.floatValue;
 }
 
 bool VRDevice::GetUIMatrices(const bool interactive, const float uiWidth, const float uiHeight, Matrix3D uiToClip[2])

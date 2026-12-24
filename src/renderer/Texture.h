@@ -115,6 +115,8 @@ public:
    bool IsOpaque() const override { UpdateOpaque(); return m_isOpaque; }
    void SetIsOpaque(const bool v) const { m_isOpaque = v; m_isOpaqueDirty = false; }
 
+   mutable std::shared_ptr<const struct AstcTexture> m_astc; // Compressed version, used instead of the data when uploading (set before sharing the image)
+
 private:
    BaseTexture(const unsigned int w, const unsigned int h, const Format format);
    static std::shared_ptr<BaseTexture> CreateFromFreeImage(struct FIBITMAP *dib, const bool isImageData, unsigned int maxTexDimension, bool resizeOnLowMem) noexcept; // also free's/delete's the dib inside!

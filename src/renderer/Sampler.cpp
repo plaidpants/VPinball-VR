@@ -3,6 +3,7 @@
 #include "core/stdafx.h"
 #include "Sampler.h"
 #include "RenderDevice.h"
+#include "AstcCompressor.h"
 
 #if defined(ENABLE_BGFX)
 #include <bx/allocator.h>
@@ -38,6 +39,16 @@ Sampler::Sampler(RenderDevice* rd, string name, std::shared_ptr<const BaseTextur
    case BaseTexture::RGB_FP32: m_bgfx_format = bgfx::TextureFormat::Enum::RGBA32F; break;
    case BaseTexture::RGBA_FP32: m_bgfx_format = bgfx::TextureFormat::Enum::RGBA32F; break;
    default: assert(false); // Unsupported texture format
+   }
+   // Compressed for its own color space, so not usable when an sRGB image is read as linear data (normal maps,...)
+   if (surf->m_astc && (BaseTexture::IsLinearFormat(surf->m_format) || !force_linear_rgb))
+   {
+      m_rd->m_curTextureUpdates++;
+      m_compressed = surf->m_astc;
+      m_isCompressed = true;
+      m_compressedUploadPending = true;
+      m_isTextureUpdateLinear = BaseTexture::IsLinearFormat(surf->m_format);
+      return;
    }
    UpdateTexture(surf, force_linear_rgb);
 
@@ -201,6 +212,38 @@ bgfx::TextureHandle Sampler::GetCoreTexture(bool withMipmaps)
    if (!m_ownTexture)
       return m_nomipsTexture;
 
+   if (m_isCompressed)
+   {
+      const std::lock_guard lock(m_textureUpdateMutex);
+      if (m_isCompressed) // May have been updated with an uncompressed image
+      {
+         const uint64_t flags = m_isTextureUpdateLinear ? BGFX_TEXTURE_NONE : BGFX_TEXTURE_SRGB;
+         if (m_compressedUploadPending)
+         {
+            // The data are kept until they are uploaded
+            const bgfx::Memory* const mem = bgfx::makeRef(m_compressed->m_data.data(), static_cast<uint32_t>(m_compressed->m_data.size()),
+               [](void*, void* userData) { delete static_cast<std::shared_ptr<const AstcTexture>*>(userData); }, new std::shared_ptr<const AstcTexture>(m_compressed));
+            m_mipsTexture = bgfx::createTexture2D(m_width, m_height, m_compressed->m_mips > 1, 1, bgfx::TextureFormat::ASTC4x4, flags, mem);
+            bgfx::setName(m_mipsTexture, m_name.c_str());
+            m_compressed = nullptr;
+            m_compressedUploadPending = false;
+         }
+         if (withMipmaps)
+            return m_mipsTexture;
+         if (!bgfx::isValid(m_nomipsTexture))
+         {
+            m_nomipsTexture = bgfx::createTexture2D(m_width, m_height, false, 1, bgfx::TextureFormat::ASTC4x4, flags | BGFX_TEXTURE_BLIT_DST);
+            bgfx::setName(m_nomipsTexture, (m_name + ".NoMipMap").c_str());
+            bgfx::TextureRegion src;
+            src.init(m_mipsTexture);
+            bgfx::TextureRegion dst;
+            dst.init(m_nomipsTexture);
+            bgfx::blit(m_rd->m_activeViewId, dst, src);
+         }
+         return m_nomipsTexture;
+      }
+   }
+
    // Flag to keep a variant without mipmaps (discarded otherwise when a texture is both used with and without mipmap sampling)
    m_useNoMip |= !withMipmaps;
 
@@ -208,6 +251,15 @@ bgfx::TextureHandle Sampler::GetCoreTexture(bool withMipmaps)
    if (m_textureUpdate)
    {
       const std::lock_guard lock(m_textureUpdateMutex);
+      if (m_discardTextures)
+      {
+         if (bgfx::isValid(m_nomipsTexture))
+            bgfx::destroy(m_nomipsTexture);
+         if (bgfx::isValid(m_mipsTexture))
+            bgfx::destroy(m_mipsTexture);
+         m_nomipsTexture = m_mipsTexture = BGFX_INVALID_HANDLE;
+         m_discardTextures = false;
+      }
       if (!bgfx::isValid(m_nomipsTexture))
       {
          m_nomipsTexture = bgfx::createTexture2D(m_width, m_height, false, 1, m_bgfx_format, m_isTextureUpdateLinear ? BGFX_TEXTURE_NONE : BGFX_TEXTURE_SRGB);
@@ -389,6 +441,14 @@ void Sampler::UpdateTexture(std::shared_ptr<const BaseTexture> surf, const bool 
    {
       bgfx::release(m_textureUpdate);
       m_textureUpdate = nullptr;
+   }
+
+   if (m_isCompressed)
+   { // Updated while playing: continue without compression, which is too slow for this
+      m_isCompressed = false;
+      m_compressed = nullptr;
+      m_compressedUploadPending = false;
+      m_discardTextures = true;
    }
 
    // Instead of copying the data, we hold a strong reference on them until they are uploaded to the GPU (that's the reason we want a shared_ptr)

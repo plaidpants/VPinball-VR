@@ -504,6 +504,7 @@ cp bgfx/bgfx.cmake/build/cmake/bimg/libbimg.a ../../../third-party/build-libs/an
 cp bgfx/bgfx.cmake/build/cmake/bimg/libbimg_decode.a ../../../third-party/build-libs/android-arm64-v8a
 cp bgfx/bgfx.cmake/build/cmake/bimg/libbimg_encode.a ../../../third-party/build-libs/android-arm64-v8a
 cp -r bgfx/bgfx.cmake/bimg/include/bimg ../../../third-party/include/
+cp bgfx/bgfx.cmake/bimg/3rdparty/astc-encoder/include/astcenc.h ../../../third-party/include/
 cp bgfx/bgfx.cmake/build/cmake/bx/libbx.a ../../../third-party/build-libs/android-arm64-v8a
 cp -r bgfx/bgfx.cmake/bx/include/bx ../../../third-party/include/
 

@@ -19,6 +19,7 @@
 #include "parts/primitive.h"
 #include "plugins/MsgPlugin.h"
 #include "plugins/VPXPlugin.h"
+#include "renderer/AstcCompressor.h"
 #include "renderer/Renderer.h"
 #include "renderer/Shader.h"
 #include "renderer/trace.h"
@@ -811,7 +812,28 @@ Player::Player(PinTable *const table, const PlayMode playMode)
       int nLoadInProgress = 0;
       vector<Texture *> failedPreloads;
       const unsigned int maxTexDim = static_cast<unsigned int>(m_ptable->m_settings.GetPlayer_MaxTexDimension());
-      auto loadImage = [progressPos = m_progressDialog.GetProgress() + progressPhysicLength, maxTexDim, &mutex, &nLoadInProgress, &nLoadPerformed, preloadCache, this, &failedPreloads](
+      #if defined(ENABLE_ASTC_TEXTURES)
+      // Folder where compressed images are cached
+      const bool useAstc = m_ptable->m_settings.GetPlayer_CompressTextures() && AstcCompressor::IsSupported();
+      std::filesystem::path astcFolder;
+      if (useAstc)
+      {
+         astcFolder = g_app->m_fileLocator.GetTablePath(m_ptable, FileLocator::TableSubFolder::Cache, true);
+         std::error_code ec;
+         if (!astcFolder.empty())
+         {
+            astcFolder /= "astc"sv;
+            std::filesystem::create_directories(astcFolder, ec);
+         }
+         if (ec)
+            astcFolder.clear();
+      }
+      PLOGI << "Texture compression: " << (useAstc ? "ASTC, cached in " + astcFolder.string() : "disabled"s);
+      std::atomic<int> nAstcCompressed = 0, nAstcCached = 0;
+      std::atomic<size_t> astcRawSize = 0, astcSize = 0;
+      const uint64_t astcStart = usec();
+      #endif
+      auto loadImage = [&, progressPos = m_progressDialog.GetProgress() + progressPhysicLength, maxTexDim, preloadCache, this](
                           Texture *image, bool resizeOnLowMem)
       {
          bool readyToLoad = false;
@@ -845,6 +867,33 @@ Player::Player(PinTable *const table, const PlayMode playMode)
             else
             {
                const auto buffer = image->GetRawBitmap(resizeOnLowMem, maxTexDim);
+               #if defined(ENABLE_ASTC_TEXTURES)
+               if (useAstc && buffer && buffer->m_astc == nullptr && AstcCompressor::IsCandidate(*buffer))
+               {
+                  // Skip images known to be used as linear data (normal maps,...), which are not compressed to keep their precision
+                  bool linearRGB = false;
+                  if (preloadCache)
+                     for (auto node = preloadCache->FirstChildElement("texture"); node != nullptr; node = node->NextSiblingElement())
+                        if (const char *const name = node->GetText(); name != nullptr && image->m_name == name)
+                        {
+                           node->QueryBoolAttribute("linear", &linearRGB);
+                           break;
+                        }
+                  if (!linearRGB)
+                  {
+                     bool compressed;
+                     buffer->m_astc = AstcCompressor::Load(*buffer, image->GetMD5Hash(), astcFolder, compressed);
+                     if (buffer->m_astc)
+                     {
+                        (compressed ? nAstcCompressed : nAstcCached)++;
+                        astcRawSize += static_cast<size_t>(buffer->width()) * buffer->height() * 16 / 3; // As RGBA with mipmaps
+                        astcSize += buffer->m_astc->m_data.size();
+                     }
+                     else
+                        PLOGE << "Failed to compress image '" << image->m_name << '\'';
+                  }
+               }
+               #endif
                const std::lock_guard<std::mutex> lock(mutex);
                if (buffer)
                {
@@ -892,7 +941,12 @@ Player::Player(PinTable *const table, const PlayMode playMode)
                   failedPreloads.push_back(image);
                }
                nLoadPerformed++;
-               m_progressDialog.SetProgress("Loading Textures..."s, progressPos + progressTextureLength * static_cast<float>(nLoadPerformed) / (static_cast<float>(m_ptable->m_vimage.size()) - 1.f));
+               string progressText = "Loading Textures..."s;
+               #if defined(ENABLE_ASTC_TEXTURES)
+               if (nAstcCompressed > 0)
+                  progressText = "Compressing Textures (first time only)..."s;
+               #endif
+               m_progressDialog.SetProgress(progressText, progressPos + progressTextureLength * static_cast<float>(nLoadPerformed) / (static_cast<float>(m_ptable->m_vimage.size()) - 1.f));
             }
          }
          {
@@ -920,6 +974,12 @@ Player::Player(PinTable *const table, const PlayMode playMode)
       // Due to multithreaded loading and pre-allocation, check if some images could not be loaded, and perform a retry since more memory is available now
       for (auto image : failedPreloads)
          loadImage(image, true);
+
+      #if defined(ENABLE_ASTC_TEXTURES)
+      if (useAstc)
+         PLOGI << std::format("Compressed textures: {} compressed, {} from cache, {} MB instead of {} MB, images loaded in {:.1f} s", nAstcCompressed.load(), nAstcCached.load(), astcSize.load() >> 20,
+            astcRawSize.load() >> 20, static_cast<double>(usec() - astcStart) * 1e-6);
+      #endif
    }
 
    //----------------------------------------------------------------------------------

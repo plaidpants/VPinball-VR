@@ -240,6 +240,8 @@ set(VPX_SOURCES
    src/renderer/RenderState.h
    src/renderer/RenderTarget.cpp
    src/renderer/RenderTarget.h
+   src/renderer/AstcCompressor.cpp
+   src/renderer/AstcCompressor.h
    src/renderer/Sampler.cpp
    src/renderer/Sampler.h
    src/renderer/Shader.cpp

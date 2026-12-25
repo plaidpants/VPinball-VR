@@ -2912,7 +2912,9 @@ void Player::BuildDesktopBackdropBackglass()
                const float x = reel.m_v1.x + spacing + static_cast<float>(i) * (width + spacing), y = reel.m_v1.y + spacing;
                windows.push_back({ x, y, x + width, y + height });
             }
+            #ifndef QUEST_RELEASE
             PLOGI << std::format("VR backglass: reel '{}' {} x {:.0f}x{:.0f} at {:.0f},{:.0f}, image '{}'{}", part->GetName(), reel.m_reelcount, width, height, reel.m_v1.x, reel.m_v1.y, reel.m_szImage, reel.m_visible ? "" : ", hidden");
+            #endif
          }
 
    Texture *const backdrop = m_ptable->GetImage(m_ptable->m_BG_image[BG_DESKTOP]);

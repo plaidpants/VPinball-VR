@@ -275,9 +275,15 @@ PropFloatDyn(PlayerVR, ControllerCabYOffset, "Cabinet Y Offset"s, "Y offset to a
 PropFloatDyn(PlayerVR, ControllerLockbarScale, "Lockbar size ratio"s, "Lockbar size ratio to apply when using controller view centering"s, 0.5f, 2.0f, 1.f);
 PropFloatUnbounded(PlayerVR, ResFactor, "ResFactor"s, ""s, -1.f); // Ratio of the headset maximum resolution, or -1 for the resolution recommended by the headset (1680x1760 per eye on Quest 3S, where 2048x2048 is GPU limited to 45-60 FPS)
 PropBool(PlayerVR, AutoResolution, "Automatic Resolution"s, "Adjust the resolution while playing to keep the table smooth: lowered when the headset can not follow (multiball,...), raised back when it can.\nReplaces 'Full Scene Anti Aliasing', and is switched off by changing it"s, g_isMobile);
+#ifdef QUEST_RELEASE
+PropEnum(PlayerVR, FastShading, "Fast Shading"s, "Use table shaders optimized for the headset. They are made to look the same as the default ones."s, int, 1, "Off"s, "On"s);
+PropEnum(PlayerVR, HalfReflections, "Half Resolution Reflections"s, "Draw the playfield reflections at half resolution: faster but slightly softer."s, int, 1, "Off"s, "On"s);
+PropEnum(PlayerVR, SimplifiedParts, "Simplified Parts"s, "Draw parts with fewer triangles where it can not be seen: much faster on detailed tables."s, int, 1, "Off"s, "On"s);
+#else
 PropEnum(PlayerVR, FastShading, "Fast Shading"s, "Use table shaders optimized for the headset. They are made to look the same as the default ones.\n'Compare' switches between both every 5 seconds and writes the measured GPU times to the log"s, int, 1, "Off"s, "On"s, "Compare (test)"s);
 PropEnum(PlayerVR, HalfReflections, "Half Resolution Reflections"s, "Draw the playfield reflections at half resolution: faster but slightly softer.\n'Compare' switches between both every 5 seconds and writes the measured GPU times to the log"s, int, 1, "Off"s, "On"s, "Compare (test)"s);
 PropEnum(PlayerVR, SimplifiedParts, "Simplified Parts"s, "Draw parts with fewer triangles where it can not be seen: much faster on detailed tables.\n'Compare' switches between both every 5 seconds and writes the measured GPU times to the log"s, int, 1, "Off"s, "On"s, "Compare (test)"s);
+#endif
 PropBool(PlayerVR, LockFeetToGround, "Lock Feet to Ground"s, "Lock cabinet feet to ground. This usually feels more natural (avoid floating cabinet) but may be deactivated for example for playing mini flipper seated at a desk."s, true);
 
 // Physics override profiles

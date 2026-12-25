@@ -1091,7 +1091,7 @@ void VRDevice::UpdateVisibilityMask(RenderDevice* rd)
                vertices->tv = 0.f;
                vertices++;
             }
-            #ifdef __ANDROID__
+            #if defined(__ANDROID__) && !defined(QUEST_RELEASE)
             // Log the shape, to be able to check it
             {
                string text;
@@ -1760,16 +1760,25 @@ void VRDevice::UpdateAutoResolution(const XrFrameState& frameState, const bool i
    UpdateLiveSwitches(elapsed, gpuMs, isPlaying);
    if (isPlaying && elapsed > 0.f && elapsed < 1.f)
       m_autoResolutionLogTime += elapsed;
-   if (m_autoResolutionLogTime >= 10.f)
+   #ifdef QUEST_RELEASE
+   constexpr float logPeriod = 60.f; // Only a short summary, to be able to help users
+   #else
+   constexpr float logPeriod = 10.f;
+   #endif
+   if (m_autoResolutionLogTime >= logPeriod)
    {
       m_autoResolutionLogTime = 0.f;
       PLOGI << std::format("Performance: {:.1f} ms per frame, scale {:.1f}, late frames: {:.1f}%, GPU: {:.1f} ms, CPU: {:.1f} ms, fast shading: {}, half reflections: {}, simplified parts: {}", static_cast<double>(frameState.predictedDisplayPeriod) * 1e-6,
          m_autoResolution.GetScale(), 100.f * m_autoResolution.GetLate(), gpuMs, QueryPerformanceMetric(m_cpuTimePath), Shader::m_useFastPrograms ? "on" : "off", RenderProbe::m_halfResolutionReflections ? "on" : "off", Primitive::m_useSimplifiedMeshes ? "on" : "off");
       const VRViewMargin::Stats border = m_viewMargin.PopStats();
+      #ifdef QUEST_RELEASE
+      (void)border;
+      #else
       PLOGI << std::format("View border: {} frames, {} with a head rotation error above 0.5 degree (max {:.1f}), {} not covered by the margin (max {:.1f}), largest margin {:.1f}", border.frames, border.withoutMargin,
          RADTOANG(border.maxError), border.visible, RADTOANG(max(border.maxVisible, 0.f)), RADTOANG(border.maxMargin));
       if (++m_performanceLogCount % 3 == 1)
          g_pplayer->m_renderer->m_renderDevice->m_logPerformanceDetails = true;
+      #endif
    }
 }
 

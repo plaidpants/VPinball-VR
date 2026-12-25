@@ -936,11 +936,13 @@ void Primitive::PrepareSimplifiedMeshes(const vector<IEditable *> &parts)
       const size_t before = mesh.indexCount / 3, after = mesh.newIndices.empty() ? before : mesh.newIndices.size() / 3;
       nBefore += before;
       nAfter += after;
+      #ifndef QUEST_RELEASE
       if (before >= 5000)
       {
          PLOGI << std::format("Simplified part '{}' ({}{}): {} -> {} triangles, {} -> {} vertices", primitives[i]->GetName(), mesh.group, mesh.keepOrder ? ", ordered" : "", before, after, mesh.vertexCount,
             mesh.newIndices.empty() ? mesh.vertexCount : mesh.newVertices.size());
       }
+      #endif
       if (mesh.newIndices.empty())
          continue;
       const Vertex3D_NoTex2 *const vertices = reinterpret_cast<const Vertex3D_NoTex2 *>(mesh.newVertices.data());

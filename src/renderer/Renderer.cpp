@@ -186,6 +186,10 @@ Renderer::Renderer(PinTable* const table, VPX::Window* wnd, VideoSyncMode& syncM
 
    // Second render target to swap, allowing to read previous frame render for ball reflection and motion blur
    m_pOffscreenBackBufferTexture2 = m_pOffscreenBackBufferTexture1->Duplicate("BackBuffer2"s, false);
+   #if defined(ENABLE_BGFX)
+   m_pOffscreenBackBufferTexture1->SetFoveated();
+   m_pOffscreenBackBufferTexture2->SetFoveated();
+   #endif
 
    // Initialize shaders
    SetupRenderSizeUniforms();
@@ -564,6 +568,8 @@ bool Renderer::SetRenderScale(const float scale)
       next.m_backBuffer1 = new RenderTarget(m_renderDevice, current.m_backBuffer1->m_type, "BackBuffer1"s, width, height, current.m_backBuffer1->GetColorFormat(), true,
          current.m_backBuffer1->GetMSAASamples(), "Fatal Error: unable to create offscreen back buffer");
       next.m_backBuffer2 = next.m_backBuffer1->Duplicate("BackBuffer2"s, false);
+      next.m_backBuffer1->SetFoveated();
+      next.m_backBuffer2->SetFoveated();
    }
    m_unusedTargets.push_back(current);
    m_pOffscreenBackBufferTexture1 = next.m_backBuffer1;

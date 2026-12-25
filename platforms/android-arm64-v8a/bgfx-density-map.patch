@@ -1,0 +1,239 @@
+--- a/src/renderer_vk.cpp
++++ b/src/renderer_vk.cpp
+@@ -17,6 +17,25 @@
+ #	import <Metal/Metal.h>
+ #endif // BX_PLATFORM_OSX
+ 
++// VPinball addition: optional fragment density map (VK_EXT_fragment_density_map) for frame buffers, used for foveated rendering on standalone
++// headsets. The device must have been created with the extension and its features. Both functions must be called right after creating the resource.
++namespace bgfx
++{
++	static uint16_t s_densityMapOfFrameBuffer[BGFX_CONFIG_MAX_FRAME_BUFFERS] = {}; // Texture index + 1, 0 if none
++	static bool     s_isDensityMap[BGFX_CONFIG_MAX_TEXTURES] = {};
++
++	void vpxSetDensityMapTexture(TextureHandle _handle, bool _isDensityMap)
++	{
++		s_isDensityMap[_handle.idx] = _isDensityMap;
++	}
++
++	void vpxSetFrameBufferDensityMap(FrameBufferHandle _handle, TextureHandle _densityMap)
++	{
++		s_densityMapOfFrameBuffer[_handle.idx] = isValid(_densityMap) ? uint16_t(_densityMap.idx + 1) : uint16_t(0);
++	}
++
++} // namespace bgfx
++
+ namespace bgfx { namespace vk
+ {
+ 	static char s_viewName[BGFX_CONFIG_MAX_VIEWS][BGFX_CONFIG_MAX_VIEW_NAME];
+@@ -1149,6 +1168,10 @@
+ 		case VK_IMAGE_LAYOUT_PRESENT_SRC_KHR:
+ 			break;
+ 
++		case VK_IMAGE_LAYOUT_FRAGMENT_DENSITY_MAP_OPTIMAL_EXT:
++			srcStageMask = VK_PIPELINE_STAGE_FRAGMENT_DENSITY_PROCESS_BIT_EXT;
++			break;
++
+ 		default:
+ 			BX_ASSERT(false, "Unknown image layout.");
+ 			break;
+@@ -1195,6 +1218,11 @@
+ 			// vkQueuePresentKHR performs automatic visibility operations
+ 			break;
+ 
++		case VK_IMAGE_LAYOUT_FRAGMENT_DENSITY_MAP_OPTIMAL_EXT:
++			dstStageMask  = VK_PIPELINE_STAGE_FRAGMENT_DENSITY_PROCESS_BIT_EXT;
++			dstAccessMask = VK_ACCESS_FRAGMENT_DENSITY_MAP_READ_BIT_EXT;
++			break;
++
+ 		default:
+ 			BX_ASSERT(false, "Unknown image layout.");
+ 			break;
+@@ -3700,7 +3728,7 @@
+ 			}
+ 		}
+ 
+-		VkResult getRenderPass(uint8_t _num, const VkFormat* _formats, const VkImageAspectFlags* _aspects, const bool* _resolve, VkSampleCountFlagBits _samples, uint16_t _clearFlags, ::VkRenderPass* _outRenderPass, uint32_t* _outHashKey)
++		VkResult getRenderPass(uint8_t _num, const VkFormat* _formats, const VkImageAspectFlags* _aspects, const bool* _resolve, VkSampleCountFlagBits _samples, uint16_t _clearFlags, ::VkRenderPass* _outRenderPass, uint32_t* _outHashKey, bool _densityMap = false)
+ 		{
+ 			VkResult result = VK_SUCCESS;
+ 
+@@ -3718,6 +3746,10 @@
+ 			{
+ 				hash.add(_resolve, sizeof(bool) * _num);
+ 			}
++			if (_densityMap)
++			{
++				hash.add(uint32_t(VK_IMAGE_LAYOUT_FRAGMENT_DENSITY_MAP_OPTIMAL_EXT) );
++			}
+ 			uint32_t hashKey = hash.end();
+ 
+ 			if (NULL != _outHashKey)
+@@ -3733,7 +3765,7 @@
+ 				return result;
+ 			}
+ 
+-			VkAttachmentDescription ad[BGFX_CONFIG_MAX_FRAME_BUFFER_ATTACHMENTS * 2];
++			VkAttachmentDescription ad[BGFX_CONFIG_MAX_FRAME_BUFFER_ATTACHMENTS * 2 + 1];
+ 
+ 			for (uint8_t ii = 0; ii < (_num * 2); ++ii)
+ 			{
+@@ -3863,6 +3895,27 @@
+ 			rpi.dependencyCount = BX_COUNTOF(dep);
+ 			rpi.pDependencies   = dep;
+ 
++			VkRenderPassFragmentDensityMapCreateInfoEXT rpfdm;
++			if (_densityMap)
++			{
++				const uint32_t index = rpi.attachmentCount++;
++				ad[index].flags          = 0;
++				ad[index].format         = VK_FORMAT_R8G8_UNORM;
++				ad[index].samples        = VK_SAMPLE_COUNT_1_BIT;
++				ad[index].loadOp         = VK_ATTACHMENT_LOAD_OP_LOAD;
++				ad[index].storeOp        = VK_ATTACHMENT_STORE_OP_DONT_CARE;
++				ad[index].stencilLoadOp  = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
++				ad[index].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
++				ad[index].initialLayout  = VK_IMAGE_LAYOUT_FRAGMENT_DENSITY_MAP_OPTIMAL_EXT;
++				ad[index].finalLayout    = VK_IMAGE_LAYOUT_FRAGMENT_DENSITY_MAP_OPTIMAL_EXT;
++
++				rpfdm.sType = VK_STRUCTURE_TYPE_RENDER_PASS_FRAGMENT_DENSITY_MAP_CREATE_INFO_EXT;
++				rpfdm.pNext = NULL;
++				rpfdm.fragmentDensityMapAttachment.attachment = index;
++				rpfdm.fragmentDensityMapAttachment.layout     = VK_IMAGE_LAYOUT_FRAGMENT_DENSITY_MAP_OPTIMAL_EXT;
++				rpi.pNext = &rpfdm;
++			}
++
+ 			result = vkCreateRenderPass(m_device, &rpi, m_allocatorCb, &renderPass);
+ 
+ 			if (VK_SUCCESS != result)
+@@ -3878,7 +3931,7 @@
+ 			return result;
+ 		}
+ 
+-		VkResult getRenderPass(uint8_t _num, const Attachment* _attachments, uint16_t _clearFlags, ::VkRenderPass* _outRenderPass, uint32_t* _outHashKey = NULL)
++		VkResult getRenderPass(uint8_t _num, const Attachment* _attachments, uint16_t _clearFlags, ::VkRenderPass* _outRenderPass, uint32_t* _outHashKey = NULL, bool _densityMap = false)
+ 		{
+ 			VkFormat formats[BGFX_CONFIG_MAX_FRAME_BUFFER_ATTACHMENTS];
+ 			VkImageAspectFlags aspects[BGFX_CONFIG_MAX_FRAME_BUFFER_ATTACHMENTS];
+@@ -3892,7 +3945,7 @@
+ 				samples = texture.m_sampler.Sample;
+ 			}
+ 
+-			return getRenderPass(_num, formats, aspects, NULL, samples, _clearFlags, _outRenderPass, _outHashKey);
++			return getRenderPass(_num, formats, aspects, NULL, samples, _clearFlags, _outRenderPass, _outHashKey, _densityMap);
+ 		}
+ 
+ 		VkResult getRenderPass(const SwapChainVK& swapChain, uint16_t _clearFlags, ::VkRenderPass* _outRenderPass, uint32_t* _outHashKey = NULL)
+@@ -6887,6 +6940,14 @@
+ 			;
+ 		ici.tiling        = VK_IMAGE_TILING_OPTIMAL;
+ 
++		const uintptr_t textureIdx = uintptr_t(this) >= uintptr_t(s_renderVK->m_textures) ? (uintptr_t(this) - uintptr_t(s_renderVK->m_textures) ) / sizeof(TextureVK) : BGFX_CONFIG_MAX_TEXTURES;
++		const bool isDensityMap = textureIdx < BGFX_CONFIG_MAX_TEXTURES && s_isDensityMap[textureIdx];
++		if (isDensityMap)
++		{
++			ici.usage |= VK_IMAGE_USAGE_FRAGMENT_DENSITY_MAP_BIT_EXT;
++			s_isDensityMap[textureIdx] = false; // Handles are reused
++		}
++
+ 		const bool needResolve = true
+ 			&& 1  < m_sampler.Count
+ 			&& 0 != (ici.usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
+@@ -6941,6 +7002,8 @@
+ 
+ 		m_sampledLayout = m_flags & (BGFX_TEXTURE_COMPUTE_WRITE | BGFX_TEXTURE_INTERNAL_VIDEO_DECODE_DST)
+ 			? VK_IMAGE_LAYOUT_GENERAL
++			: isDensityMap
++			? VK_IMAGE_LAYOUT_FRAGMENT_DENSITY_MAP_OPTIMAL_EXT
+ 			: VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+ 			;
+ 
+@@ -9089,6 +9152,10 @@
+ 
+ 		m_numTh = _num;
+ 
++		const uint16_t densityMap = s_densityMapOfFrameBuffer[uint16_t(this - s_renderVK->m_frameBuffers)];
++		m_densityMap.idx = 0 == densityMap ? kInvalidHandle : uint16_t(densityMap - 1);
++		s_densityMapOfFrameBuffer[uint16_t(this - s_renderVK->m_frameBuffers)] = 0; // Handles are reused
++
+ 		uint8_t num = 0;
+ 
+ 		for (uint8_t ii = 0; ii < _num; ++ii)
+@@ -9160,7 +9227,7 @@
+ 
+ 		if (m_numTh > 0)
+ 		{
+-			VK_CHECK(s_renderVK->getRenderPass(m_numTh, m_attachment, _clearFlags, &renderPass) );
++			VK_CHECK(s_renderVK->getRenderPass(m_numTh, m_attachment, _clearFlags, &renderPass, NULL, isValid(m_densityMap) ) );
+ 		}
+ 		else
+ 		{
+@@ -9182,6 +9249,11 @@
+ 			{
+ 				s_renderVK->release(m_textureImageViews[ii]);
+ 			}
++
++			if (isValid(m_densityMap) )
++			{
++				s_renderVK->release(m_densityMapView);
++			}
+ 		}
+ 	}
+ 
+@@ -9194,7 +9266,7 @@
+ 			const VkDevice device = s_renderVK->m_device;
+ 			const VkAllocationCallbacks* allocatorCb = s_renderVK->m_allocatorCb;
+ 
+-			VK_CHECK(s_renderVK->getRenderPass(m_numTh, m_attachment, 0, &m_renderPass, &m_renderPassHashKey) );
++			VK_CHECK(s_renderVK->getRenderPass(m_numTh, m_attachment, 0, &m_renderPass, &m_renderPassHashKey, isValid(m_densityMap) ) );
+ 
+ 			m_depth = BGFX_INVALID_HANDLE;
+ 			m_num = 0;
+@@ -9241,6 +9313,18 @@
+ 			fci.height = m_height;
+ 			fci.layers = m_attachment[0].numLayers;
+ 
++			::VkImageView views[BGFX_CONFIG_MAX_FRAME_BUFFER_ATTACHMENTS + 1];
++			if (isValid(m_densityMap) )
++			{
++				VK_CHECK(s_renderVK->m_textures[m_densityMap.idx].createView(0, 1, 0, 1, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT, true, &m_densityMapView) );
++				for (uint8_t ii = 0; ii < m_numTh; ++ii)
++				{
++					views[ii] = m_textureImageViews[ii];
++				}
++				views[fci.attachmentCount++] = m_densityMapView;
++				fci.pAttachments = views;
++			}
++
+ 			VK_CHECK(vkCreateFramebuffer(device, &fci, allocatorCb, &m_framebuffer) );
+ 
+ 			m_currentFramebuffer = m_framebuffer;
+@@ -9314,6 +9398,7 @@
+ 		m_numTh = 0;
+ 		m_num = 0;
+ 		m_depth = BGFX_INVALID_HANDLE;
++		m_densityMap = BGFX_INVALID_HANDLE;
+ 
+ 		m_needResolve = false;
+ 
+--- a/src/renderer_vk.h
++++ b/src/renderer_vk.h
+@@ -864,6 +864,8 @@
+ 			, m_needPresent(false)
+ 			, m_framebuffer(VK_NULL_HANDLE)
+ 			, m_currentFramebuffer(VK_NULL_HANDLE)
++			, m_densityMap({ kInvalidHandle })
++			, m_densityMapView(VK_NULL_HANDLE)
+ 		{
+ 		}
+ 
+@@ -908,6 +910,9 @@
+ 		MsaaSamplerVK m_sampler;
+ 
+ 		VkFramebuffer m_currentFramebuffer;
++
++		TextureHandle m_densityMap; // Optional, for foveated rendering
++		VkImageView   m_densityMapView;
+ 	};
+ 
+ 	struct CommandQueueVK

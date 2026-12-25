@@ -6,6 +6,9 @@
 #include "parts/Collection.h"
 #include "renderer/RenderDevice.h"
 #include "renderer/VRDevice.h"
+#ifdef ENABLE_BGFX
+#include "renderer/VRFoveation.h"
+#endif
 
 #if defined(ENABLE_OPENGL)
 #include "renderer/Shader.h"
@@ -554,6 +557,8 @@ RenderTarget::~RenderTarget()
 #if defined(ENABLE_BGFX)
    if (bgfx::isValid(m_framebuffer))
       bgfx::destroy(m_framebuffer);
+   if (bgfx::isValid(m_foveatedFramebuffer))
+      bgfx::destroy(m_foveatedFramebuffer);
    for (uint16_t i = 0; i < static_cast<uint16_t>(m_nLayers); i++)
       if (bgfx::isValid(m_framebuffer_layers[i]))
          bgfx::destroy(m_framebuffer_layers[i]);
@@ -764,7 +769,35 @@ void RenderTarget::Activate(const int layer)
    bgfx::setViewName(m_rd->m_activeViewId, m_name.c_str());
    #endif
    // Either bind all layers for instanced rendering or the only requested one for normal rendering (one pass per layer)
-   bgfx::setViewFrameBuffer(m_rd->m_activeViewId, (layer == -1 || m_nLayers == 1) ? m_framebuffer : m_framebuffer_layers[layer]);
+   bgfx::FrameBufferHandle framebuffer = (layer == -1 || m_nLayers == 1) ? m_framebuffer : m_framebuffer_layers[layer];
+   #ifdef __ANDROID__
+   if (m_foveated && layer == -1 && m_nLayers == 2 && !IsMSAA() && VRFoveation::IsActive())
+   {
+      const bool strong = VRFoveation::m_strong;
+      if (bgfx::isValid(m_foveatedFramebuffer) && m_foveatedStrong != strong)
+      {
+         bgfx::destroy(m_foveatedFramebuffer);
+         m_foveatedFramebuffer = BGFX_INVALID_HANDLE;
+      }
+      if (!bgfx::isValid(m_foveatedFramebuffer))
+      {
+         std::array<bgfx::Attachment, 2> attachments;
+         attachments[0].init(m_color_tex, bgfx::Access::Write, 0, m_nLayers, 0, BGFX_RESOLVE_NONE);
+         if (m_has_depth)
+            attachments[1].init(m_depth_tex, bgfx::Access::Write, 0, m_nLayers, 0, BGFX_RESOLVE_NONE);
+         const bgfx::TextureHandle densityMap = m_rd->GetDensityMap(m_width, m_height, strong);
+         m_foveatedFramebuffer = bgfx::createFrameBuffer(m_has_depth ? 2 : 1, attachments.data());
+         m_foveatedStrong = strong;
+         if (bgfx::isValid(m_foveatedFramebuffer))
+            bgfx::vpxSetFrameBufferDensityMap(m_foveatedFramebuffer, densityMap);
+         else
+            m_foveated = false;
+      }
+      if (bgfx::isValid(m_foveatedFramebuffer))
+         framebuffer = m_foveatedFramebuffer;
+   }
+   #endif
+   bgfx::setViewFrameBuffer(m_rd->m_activeViewId, framebuffer);
    bgfx::setViewRect(m_rd->m_activeViewId, 0, 0, m_width, m_height);
    m_needResolve = true;
 

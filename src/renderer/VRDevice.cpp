@@ -4,6 +4,7 @@
 #include "VRDevice.h"
 #include "Renderer.h"
 #include "Shader.h"
+#include "VRFoveation.h"
 
 #include "core/VPApp.h"
 #include "core/vpversion.h"
@@ -1266,6 +1267,14 @@ void VRDevice::RenderFrame(RenderDevice* rd, const std::function<void(RenderTarg
       if (rendered)
       {
          const XrFovf headsetFov[2] = { views[0].fov, views[1].fov };
+         if (!VRFoveation::m_hasEyes)
+         {
+            for (int eye = 0; eye < 2; eye++)
+               VRFoveation::m_eyes[eye] = { tanf(-headsetFov[eye].angleLeft), tanf(headsetFov[eye].angleRight), tanf(headsetFov[eye].angleUp), tanf(-headsetFov[eye].angleDown) };
+            VRFoveation::m_hasEyes = true;
+            PLOGI << std::format("Eye view (tangents): left {:.3f} {:.3f} {:.3f} {:.3f}, right {:.3f} {:.3f} {:.3f} {:.3f}", VRFoveation::m_eyes[0].left, VRFoveation::m_eyes[0].right, VRFoveation::m_eyes[0].up,
+               VRFoveation::m_eyes[0].down, VRFoveation::m_eyes[1].left, VRFoveation::m_eyes[1].right, VRFoveation::m_eyes[1].up, VRFoveation::m_eyes[1].down);
+         }
          UpdateViewMargin(frameState, views);
 
          // The steps that leads to the matrix stack implemented below are the followings, with first matrix being view, 
@@ -1682,6 +1691,7 @@ float VRDevice::StartAutoResolution(const Settings& tableSettings)
    m_fastShadingMode = tableSettings.GetPlayerVR_FastShading();
    m_halfReflectionsMode = tableSettings.GetPlayerVR_HalfReflections();
    m_simplifiedPartsMode = tableSettings.GetPlayerVR_SimplifiedParts();
+   m_foveationMode = tableSettings.GetPlayerVR_Foveation();
    m_autoResolution.Start(s_autoResolutionScale, m_displayRefreshRateMode == AutoRefreshRateMode, s_autoRefreshRate);
    const float scale = m_autoResolutionEnabled ? GetAutoResolutionScale() : tableSettings.GetPlayer_AAFactor();
    PLOGI << "Automatic resolution: " << (m_autoResolutionEnabled ? "enabled" : "disabled") << ", starting at scale: " << scale;
@@ -1697,11 +1707,15 @@ void VRDevice::UpdateLiveSwitches(const float elapsed, const float gpuMs, const 
 
    if (m_simplifiedPartsMode != SwitchCompare)
       Primitive::m_useSimplifiedMeshes = m_simplifiedPartsMode == SwitchOn;
+   if (m_foveationMode != FoveationCompare)
+      VRFoveation::m_enabled = m_foveationMode != FoveationOff;
+   VRFoveation::m_strong = m_foveationMode == FoveationStrong;
 
    // Only one comparison at a time
    std::atomic<bool>* const flag = m_fastShadingMode == SwitchCompare ? &Shader::m_useFastPrograms
       : m_halfReflectionsMode == SwitchCompare                        ? &RenderProbe::m_halfResolutionReflections
       : m_simplifiedPartsMode == SwitchCompare                        ? &Primitive::m_useSimplifiedMeshes
+      : m_foveationMode == FoveationCompare && VRFoveation::m_supported ? &VRFoveation::m_enabled
                                                                       : nullptr;
    if (flag != m_comparison.flag)
    {
@@ -1727,7 +1741,7 @@ void VRDevice::UpdateLiveSwitches(const float elapsed, const float gpuMs, const 
    *flag = mode == 0;
    if (c.nSwitches % 2 == 0 && c.count[0] > 0 && c.count[1] > 0)
    {
-      PLOGI << std::format("Comparison of {} after {} s: GPU {:.2f} ms when off, {:.2f} ms when on (scale {:.1f})", flag == &Shader::m_useFastPrograms ? "fast shading" : flag == &Primitive::m_useSimplifiedMeshes ? "simplified parts" : "half resolution reflections", 5 * c.nSwitches, c.gpuMs[0] / c.count[0], c.gpuMs[1] / c.count[1], m_autoResolution.GetScale());
+      PLOGI << std::format("Comparison of {} after {} s: GPU {:.2f} ms when off, {:.2f} ms when on (scale {:.1f})", flag == &Shader::m_useFastPrograms ? "fast shading" : flag == &Primitive::m_useSimplifiedMeshes ? "simplified parts" : flag == &VRFoveation::m_enabled ? "foveated rendering" : "half resolution reflections", 5 * c.nSwitches, c.gpuMs[0] / c.count[0], c.gpuMs[1] / c.count[1], m_autoResolution.GetScale());
    }
 }
 
@@ -1763,8 +1777,8 @@ void VRDevice::UpdateAutoResolution(const XrFrameState& frameState, const bool i
    if (m_autoResolutionLogTime >= 10.f)
    {
       m_autoResolutionLogTime = 0.f;
-      PLOGI << std::format("Performance: {:.1f} ms per frame, scale {:.1f}, late frames: {:.1f}%, GPU: {:.1f} ms, CPU: {:.1f} ms, fast shading: {}, half reflections: {}, simplified parts: {}", static_cast<double>(frameState.predictedDisplayPeriod) * 1e-6,
-         m_autoResolution.GetScale(), 100.f * m_autoResolution.GetLate(), gpuMs, QueryPerformanceMetric(m_cpuTimePath), Shader::m_useFastPrograms ? "on" : "off", RenderProbe::m_halfResolutionReflections ? "on" : "off", Primitive::m_useSimplifiedMeshes ? "on" : "off");
+      PLOGI << std::format("Performance: {:.1f} ms per frame, scale {:.1f}, late frames: {:.1f}%, GPU: {:.1f} ms, CPU: {:.1f} ms, fast shading: {}, half reflections: {}, simplified parts: {}, foveation: {}", static_cast<double>(frameState.predictedDisplayPeriod) * 1e-6,
+         m_autoResolution.GetScale(), 100.f * m_autoResolution.GetLate(), gpuMs, QueryPerformanceMetric(m_cpuTimePath), Shader::m_useFastPrograms ? "on" : "off", RenderProbe::m_halfResolutionReflections ? "on" : "off", Primitive::m_useSimplifiedMeshes ? "on" : "off", !VRFoveation::IsActive() ? "off" : VRFoveation::m_strong ? "strong" : "on");
       const VRViewMargin::Stats border = m_viewMargin.PopStats();
       PLOGI << std::format("View border: {} frames, {} with a head rotation error above 0.5 degree (max {:.1f}), {} not covered by the margin (max {:.1f}), largest margin {:.1f}", border.frames, border.withoutMargin,
          RADTOANG(border.maxError), border.visible, RADTOANG(max(border.maxVisible, 0.f)), RADTOANG(border.maxMargin));

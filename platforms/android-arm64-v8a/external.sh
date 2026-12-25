@@ -4,6 +4,8 @@ set -e
 
 source ./platforms/config.sh
 
+VPX_ROOT_FOR_PATCH="$(pwd)"
+
 # Minimum Android API level of the native libraries. 29 (Android 10) is needed by
 # PICO 4 / Neo 3 headsets. Most dependencies hardcode their own level in their
 # CMakeLists.txt (set before project()), which -DCMAKE_SYSTEM_VERSION can't override,
@@ -158,9 +160,10 @@ fi
 # build bgfx
 #
 
-BGFX_EXPECTED_SHA="${BGFX_CMAKE_VERSION}-${BGFX_PATCH_SHA}_002-api${ANDROID_API}"
+BGFX_EXPECTED_SHA="${BGFX_CMAKE_VERSION}-${BGFX_PATCH_SHA}_003-api${ANDROID_API}"
 BGFX_FOUND_SHA="$([ -f bgfx/cache.txt ] && cat bgfx/cache.txt || echo "")"
 
+BGFX_DENSITY_MAP_PATCH="${VPX_ROOT_FOR_PATCH}/platforms/android-arm64-v8a/bgfx-density-map.patch"
 if [ "${BGFX_EXPECTED_SHA}" != "${BGFX_FOUND_SHA}" ]; then
    echo "Building BGFX. Expected: ${BGFX_EXPECTED_SHA}, Found: ${BGFX_FOUND_SHA}"
 
@@ -175,6 +178,7 @@ if [ "${BGFX_EXPECTED_SHA}" != "${BGFX_FOUND_SHA}" ]; then
    cd bgfx.cmake
    rm -rf bgfx
    mv ../bgfx-${BGFX_PATCH_SHA} bgfx
+   patch -d bgfx -p1 < "${BGFX_DENSITY_MAP_PATCH}"
    cmake -S. \
       -DCMAKE_SYSTEM_NAME=Android \
       -DCMAKE_SYSTEM_VERSION=${ANDROID_API} \

@@ -11,6 +11,15 @@
 class RenderDevice;
 class RenderPass;
 
+#if defined(ENABLE_BGFX) && defined(__ANDROID__)
+// Added to BGFX by platforms/android-arm64-v8a/bgfx-density-map.patch, to be called right after creating the resource
+namespace bgfx
+{
+void vpxSetDensityMapTexture(TextureHandle _handle, bool _isDensityMap);
+void vpxSetFrameBufferDensityMap(FrameBufferHandle _handle, TextureHandle _densityMap);
+}
+#endif
+
 class RenderTarget final
 {
 public:
@@ -48,6 +57,7 @@ public:
 
 #if defined(ENABLE_BGFX)
    bgfx::FrameBufferHandle GetCoreFrameBuffer() const { return m_framebuffer; }
+   void SetFoveated() { m_foveated = true; } // Allow to shade the sides of the view with less detail (see VRFoveation)
    bgfx::TextureFormat::Enum GetCoreColorFormat() const { return m_colorFormat; }
    void ResolveMSAADepth();
    static void OnFrameFlushed() { current_render_target = nullptr; current_render_layer = 0; }
@@ -89,6 +99,9 @@ private:
    bgfx::FrameBufferHandle m_msaaDepthResolveFramebuffer = BGFX_INVALID_HANDLE;
    bgfx::FrameBufferHandle m_framebuffer_layers[6] { BGFX_INVALID_HANDLE, BGFX_INVALID_HANDLE, BGFX_INVALID_HANDLE, BGFX_INVALID_HANDLE, BGFX_INVALID_HANDLE, BGFX_INVALID_HANDLE };
    bgfx::FrameBufferHandle m_framebuffer = BGFX_INVALID_HANDLE;
+   bgfx::FrameBufferHandle m_foveatedFramebuffer = BGFX_INVALID_HANDLE; // Same surfaces as m_framebuffer, with a density map
+   bool m_foveated = false;
+   bool m_foveatedStrong = false;
    bool m_needResolve = false;
 #elif defined(ENABLE_OPENGL)
    GLuint m_framebuffer = 0;

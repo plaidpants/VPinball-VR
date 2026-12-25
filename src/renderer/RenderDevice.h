@@ -278,6 +278,7 @@ private:
    uint32_t m_vrScreenshotReadyFrame = 0;
    uint16_t m_vrScreenshotWidth = 0;
    uint16_t m_vrScreenshotHeight = 0;
+   uint16_t m_vrScreenshotUsedWidth = 0, m_vrScreenshotUsedHeight = 0; // Part of the texture with an image, smaller than the texture at reduced resolutions
    std::filesystem::path m_vrScreenshotFilename;
 
    // Copy of what is sent to both eyes, written to the log (used to find the origin of display defects)

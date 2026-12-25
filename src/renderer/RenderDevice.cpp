@@ -799,6 +799,9 @@ void RenderDevice::RequestVRScreenshot(RenderTarget* vrRenderTarget, const std::
    bgfx::blit(m_activeViewId, dst, src);
    m_vrScreenshotReadyFrame = bgfx::read(dst, m_vrScreenshotData.data());
    m_vrScreenshotFilename = filename;
+   const bool partial = m_outputArea.target == vrRenderTarget;
+   m_vrScreenshotUsedWidth = partial ? min(width, static_cast<uint16_t>(m_outputArea.width)) : width;
+   m_vrScreenshotUsedHeight = partial ? min(height, static_cast<uint16_t>(m_outputArea.height)) : height;
 }
 
 void RenderDevice::ProcessVRScreenshot()
@@ -808,7 +811,7 @@ void RenderDevice::ProcessVRScreenshot()
    const std::filesystem::path filename = m_vrScreenshotFilename;
    m_vrScreenshotFilename.clear();
    const string path = filename.string();
-   OnScreenshotCaptured(path.c_str(), m_vrScreenshotWidth, m_vrScreenshotHeight, m_vrScreenshotWidth * 4, bgfx::TextureFormat::RGBA8, m_vrScreenshotData.data(),
+   OnScreenshotCaptured(path.c_str(), m_vrScreenshotUsedWidth, m_vrScreenshotUsedHeight, m_vrScreenshotWidth * 4, bgfx::TextureFormat::RGBA8, m_vrScreenshotData.data(),
       static_cast<uint32_t>(m_vrScreenshotData.size()), false);
 }
 #endif

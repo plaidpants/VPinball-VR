@@ -1,5 +1,6 @@
 package org.vpinball.app.ui.screens.landing
 
+import android.content.ActivityNotFoundException
 import android.graphics.ImageDecoder
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,16 +25,12 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.TextSelectionColors
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,6 +60,7 @@ import org.vpinball.app.TableGridSize
 import org.vpinball.app.TableViewMode
 import org.vpinball.app.VPinballManager
 import org.vpinball.app.jni.VPinballLogLevel
+import org.vpinball.app.ui.screens.common.InlineSheet
 import org.vpinball.app.ui.screens.common.RoundedCard
 import org.vpinball.app.ui.theme.VpxRed
 import org.vpinball.app.util.resetImage
@@ -70,7 +68,6 @@ import org.vpinball.app.util.resetIni
 import org.vpinball.app.util.resizeWithAspectFit
 import org.vpinball.app.util.updateImage
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TablesList(
     tables: List<Table>,
@@ -95,7 +92,6 @@ fun TablesList(
     var renameName by remember { mutableStateOf(TextFieldValue("")) }
 
     var showTableImageSheet by remember { mutableStateOf(false) }
-    val tableImageSheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val focusRequester = remember { FocusRequester() }
 
@@ -121,178 +117,190 @@ fun TablesList(
             },
         )
 
-    when (viewMode) {
-        TableViewMode.LIST -> {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(0.dp), modifier = modifier, state = lazyListState) {
-                items(tables.size, key = { tables[it].uuid }) { index ->
-                    val table = tables[index]
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (index == 0) {
+    Box(modifier = modifier) {
+        when (viewMode) {
+            TableViewMode.LIST -> {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(0.dp), modifier = Modifier.fillMaxSize(), state = lazyListState) {
+                    items(tables.size, key = { tables[it].uuid }) { index ->
+                        val table = tables[index]
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (index == 0) {
+                                HorizontalDivider()
+                            }
+
+                            TableRowItem(
+                                table = table,
+                                onPlay = onPlay,
+                                onRename = {
+                                    currentTable = table
+                                    renameName = renameName.copy(text = table.name)
+                                    showRenameAlertDialog = true
+                                },
+                                onTableImage = {
+                                    currentTable = table
+                                    showTableImageSheet = true
+                                },
+                                onViewScript = { onViewScript(table) },
+                                onShare = { onShare(table) },
+                                onReset = { table.resetIni() },
+                                onDelete = { onDelete(table) },
+                            )
+
                             HorizontalDivider()
                         }
-
-                        TableRowItem(
-                            table = table,
-                            onPlay = onPlay,
-                            onRename = {
-                                currentTable = table
-                                renameName = renameName.copy(text = table.name)
-                                showRenameAlertDialog = true
-                            },
-                            onTableImage = {
-                                currentTable = table
-                                showTableImageSheet = true
-                            },
-                            onViewScript = { onViewScript(table) },
-                            onShare = { onShare(table) },
-                            onReset = { table.resetIni() },
-                            onDelete = { onDelete(table) },
-                        )
-
-                        HorizontalDivider()
                     }
                 }
             }
-        }
-        else -> {
-            BoxWithConstraints(modifier = modifier) {
-                val maxWidth = this.maxWidth
-                val maxHeight = availableHeightOverride ?: this.maxHeight
+            else -> {
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val maxWidth = this.maxWidth
+                    val maxHeight = availableHeightOverride ?: this.maxHeight
 
-                val layout =
-                    computeColumns(containerWidth = maxWidth - 32.dp, availableHeight = (maxHeight - 32.dp).coerceAtLeast(60.dp), gridSize = gridSize)
+                    val layout =
+                        computeColumns(containerWidth = maxWidth - 32.dp, availableHeight = (maxHeight - 32.dp).coerceAtLeast(60.dp), gridSize = gridSize)
 
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(layout.columns),
-                    verticalArrangement = Arrangement.spacedBy(layout.gap),
-                    horizontalArrangement = Arrangement.spacedBy(layout.gap),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
-                    state = lazyGridState,
-                ) {
-                    items(tables.size, key = { tables[it].uuid }) {
-                        val table = tables[it]
-                        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                            Box(modifier = Modifier.width(layout.cardWidth).height(layout.cardWidth * 1.5f)) {
-                                TableGridItem(
-                                    table = table,
-                                    onPlay = onPlay,
-                                    onRename = {
-                                        currentTable = table
-                                        renameName = renameName.copy(text = table.name)
-                                        showRenameAlertDialog = true
-                                    },
-                                    onTableImage = {
-                                        currentTable = table
-                                        showTableImageSheet = true
-                                    },
-                                    onViewScript = { onViewScript(table) },
-                                    onShare = { onShare(table) },
-                                    onReset = { table.resetIni() },
-                                    onDelete = { onDelete(table) },
-                                )
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(layout.columns),
+                        verticalArrangement = Arrangement.spacedBy(layout.gap),
+                        horizontalArrangement = Arrangement.spacedBy(layout.gap),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
+                        state = lazyGridState,
+                    ) {
+                        items(tables.size, key = { tables[it].uuid }) {
+                            val table = tables[it]
+                            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                                Box(modifier = Modifier.width(layout.cardWidth).height(layout.cardWidth * 1.5f)) {
+                                    TableGridItem(
+                                        table = table,
+                                        onPlay = onPlay,
+                                        onRename = {
+                                            currentTable = table
+                                            renameName = renameName.copy(text = table.name)
+                                            showRenameAlertDialog = true
+                                        },
+                                        onTableImage = {
+                                            currentTable = table
+                                            showTableImageSheet = true
+                                        },
+                                        onViewScript = { onViewScript(table) },
+                                        onShare = { onShare(table) },
+                                        onReset = { table.resetIni() },
+                                        onDelete = { onDelete(table) },
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
         }
-    }
 
-    if (showRenameAlertDialog) {
-        // Inline overlay instead of an AlertDialog: a Dialog built from the VR shell's
-        // tracking context crashes (Window.setWindowManager casts to final WindowManagerImpl).
-        Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f))) {
-            Column(
-                modifier = Modifier.align(Alignment.Center).padding(horizontal = 48.dp).widthIn(max = 480.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                RoundedCard {
-                    Text(text = "Rename Table", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Spacer(modifier = Modifier.padding(vertical = 12.dp))
-                    OutlinedTextField(
-                        value = renameName,
-                        onValueChange = { renameName = it },
-                        colors =
-                            OutlinedTextFieldDefaults.colors(
-                                cursorColor = Color.VpxRed,
-                                selectionColors = TextSelectionColors(handleColor = Color.Transparent, backgroundColor = Color.VpxRed.copy(alpha = 0.5f)),
-                                focusedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            ),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
-                    )
-                    LaunchedEffect(Unit) {
-                        renameName = renameName.copy(selection = TextRange(renameName.text.length))
-                        focusRequester.requestFocus()
-                    }
-                }
-                Spacer(modifier = Modifier.padding(vertical = 16.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { showRenameAlertDialog = false }) {
-                        Text(
-                            text = "Cancel",
-                            color = Color.VpxRed,
-                            fontSize = MaterialTheme.typography.titleMedium.fontSize,
-                            fontWeight = FontWeight.SemiBold,
+        if (showRenameAlertDialog) {
+            // Inline overlay instead of an AlertDialog: a Dialog built from the VR shell's
+            // tracking context crashes (Window.setWindowManager casts to final WindowManagerImpl).
+            Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f))) {
+                Column(
+                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 48.dp).widthIn(max = 480.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    RoundedCard {
+                        Text(text = "Rename Table", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Spacer(modifier = Modifier.padding(vertical = 12.dp))
+                        OutlinedTextField(
+                            value = renameName,
+                            onValueChange = { renameName = it },
+                            colors =
+                                OutlinedTextFieldDefaults.colors(
+                                    cursorColor = Color.VpxRed,
+                                    selectionColors = TextSelectionColors(handleColor = Color.Transparent, backgroundColor = Color.VpxRed.copy(alpha = 0.5f)),
+                                    focusedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                ),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
                         )
+                        LaunchedEffect(Unit) {
+                            renameName = renameName.copy(selection = TextRange(renameName.text.length))
+                            focusRequester.requestFocus()
+                        }
                     }
-                    Spacer(modifier = Modifier.padding(horizontal = 12.dp))
-                    TextButton(
-                        onClick = {
-                            onRename(currentTable!!, renameName.text)
-                            showRenameAlertDialog = false
-                        },
-                        enabled = renameName.text.isNotBlank(),
-                    ) {
-                        Text(
-                            text = "OK",
-                            color = if (renameName.text.isNotBlank()) Color.VpxRed else Color.Gray,
-                            fontSize = MaterialTheme.typography.titleMedium.fontSize,
-                            fontWeight = FontWeight.SemiBold,
-                        )
+                    Spacer(modifier = Modifier.padding(vertical = 16.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = { showRenameAlertDialog = false }) {
+                            Text(
+                                text = "Cancel",
+                                color = Color.VpxRed,
+                                fontSize = MaterialTheme.typography.titleMedium.fontSize,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        Spacer(modifier = Modifier.padding(horizontal = 12.dp))
+                        TextButton(
+                            onClick = {
+                                onRename(currentTable!!, renameName.text)
+                                showRenameAlertDialog = false
+                            },
+                            enabled = renameName.text.isNotBlank(),
+                        ) {
+                            Text(
+                                text = "OK",
+                                color = if (renameName.text.isNotBlank()) Color.VpxRed else Color.Gray,
+                                fontSize = MaterialTheme.typography.titleMedium.fontSize,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                     }
                 }
             }
         }
-    }
 
-    if (showTableImageSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showTableImageSheet = false },
-            sheetState = tableImageSheetState,
-            containerColor = MaterialTheme.colorScheme.surface,
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                RoundedCard {
-                    TextButton(
-                        onClick = {
-                            showTableImageSheet = false
-                            photoPickerLauncher.launch("image/*")
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(text = "Photo Library", color = Color.VpxRed, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Normal)
+        if (showTableImageSheet) {
+            InlineSheet(onDismissRequest = { showTableImageSheet = false }) {
+                Column {
+                    Text(
+                        text = "To use what you see while playing, choose Take Table Picture in the menu of the table.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    RoundedCard {
+                        TextButton(
+                            onClick = {
+                                showTableImageSheet = false
+                                try {
+                                    photoPickerLauncher.launch("image/*")
+                                } catch (e: ActivityNotFoundException) {
+                                    VPinballManager.log(VPinballLogLevel.ERROR, "No photo library: ${e.message}")
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(text = "Photo Library", color = Color.VpxRed, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Normal)
+                        }
+
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+                        TextButton(
+                            onClick = {
+                                showTableImageSheet = false
+                                val tableToReset = currentTable!!
+                                coroutineScope.launch { withContext(Dispatchers.IO) { tableToReset.resetImage() } }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "Remove (retaken when you quit the table)",
+                                color = Color.VpxRed,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Normal,
+                            )
+                        }
                     }
 
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
-                    TextButton(
-                        onClick = {
-                            showTableImageSheet = false
-                            val tableToReset = currentTable!!
-                            coroutineScope.launch { withContext(Dispatchers.IO) { tableToReset.resetImage() } }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(text = "Reset", color = Color.VpxRed, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Normal)
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                RoundedCard {
-                    TextButton(onClick = { showTableImageSheet = false }, modifier = Modifier.fillMaxWidth()) {
-                        Text(text = "Cancel", color = Color.VpxRed, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    RoundedCard {
+                        TextButton(onClick = { showTableImageSheet = false }, modifier = Modifier.fillMaxWidth()) {
+                            Text(text = "Cancel", color = Color.VpxRed, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }

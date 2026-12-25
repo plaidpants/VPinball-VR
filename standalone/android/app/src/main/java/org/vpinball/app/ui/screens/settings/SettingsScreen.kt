@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.TextSelectionColors
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -28,11 +28,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SheetState
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -40,7 +38,6 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -85,6 +82,7 @@ import org.vpinball.app.jni.VPinballGfxBackend
 import org.vpinball.app.jni.VPinballMaxTexDimension
 import org.vpinball.app.jni.VPinballPath
 import org.vpinball.app.jni.VPinballStorageMode
+import org.vpinball.app.ui.screens.common.InlineSheet
 import org.vpinball.app.ui.screens.common.RoundedCard
 import org.vpinball.app.ui.theme.VPinballTheme
 import org.vpinball.app.ui.theme.VpxRed
@@ -101,7 +99,6 @@ fun SettingsScreen(
     val context = LocalContext.current
 
     var showResetDialog by remember { mutableStateOf(false) }
-    val sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val folderPickerLauncher =
         rememberLauncherForActivityResult(contract = ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
@@ -110,317 +107,315 @@ fun SettingsScreen(
 
     LaunchedEffect(Unit) { viewModel.loadSettings() }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Settings", fontSize = MaterialTheme.typography.titleLarge.fontSize, fontWeight = FontWeight.Bold) },
-                actions = {
-                    TextButton(onClick = onDone) {
-                        Text("Done", color = Color.VpxRed, fontSize = MaterialTheme.typography.titleMedium.fontSize, fontWeight = FontWeight.SemiBold)
-                    }
-                },
-            )
-        },
-        content = { paddingValues ->
-            LazyColumn(modifier = modifier.fillMaxSize().padding(paddingValues).padding(horizontal = 16.dp)) {
-                item {
-                    SectionHeader(title = "General")
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text("Settings", fontSize = MaterialTheme.typography.titleLarge.fontSize, fontWeight = FontWeight.Bold) },
+                    actions = {
+                        TextButton(onClick = onDone) {
+                            Text("Done", color = Color.VpxRed, fontSize = MaterialTheme.typography.titleMedium.fontSize, fontWeight = FontWeight.SemiBold)
+                        }
+                    },
+                )
+            },
+            content = { paddingValues ->
+                LazyColumn(modifier = modifier.fillMaxSize().padding(paddingValues).padding(horizontal = 16.dp)) {
+                    item {
+                        SectionHeader(title = "General")
 
-                    RoundedCard {
-                        if (!BuildConfig.IS_VR) {
-                            EnumMenuRow(
-                                label = "Graphics Backend",
-                                options = VPinballGfxBackend.entries.toList(),
-                                option = viewModel.gfxBackend,
-                                onOptionChanged = { viewModel.handleGfxBackend(value = it) },
-                            )
+                        RoundedCard {
+                            if (!BuildConfig.IS_VR) {
+                                EnumMenuRow(
+                                    label = "Graphics Backend",
+                                    options = VPinballGfxBackend.entries.toList(),
+                                    option = viewModel.gfxBackend,
+                                    onOptionChanged = { viewModel.handleGfxBackend(value = it) },
+                                )
+                            }
                         }
                     }
-                }
 
-                item {
-                    RoundedCard {
-                        Column {
-                            EnumMenuRow(
-                                label = "Storage",
-                                options = VPinballStorageMode.entries.toList(),
-                                option = viewModel.storageMode,
-                                onOptionChanged = { mode ->
-                                    when (mode) {
-                                        VPinballStorageMode.INTERNAL -> {
-                                            viewModel.handleStorageMode(mode)
-                                        }
-                                        VPinballStorageMode.CUSTOM -> {
-                                            if (viewModel.storageMode == VPinballStorageMode.CUSTOM) {
-                                                folderPickerLauncher.launch(null)
-                                            } else {
-                                                folderPickerLauncher.launch(null)
+                    item {
+                        RoundedCard {
+                            Column {
+                                EnumMenuRow(
+                                    label = "Storage",
+                                    options = VPinballStorageMode.entries.toList(),
+                                    option = viewModel.storageMode,
+                                    onOptionChanged = { mode ->
+                                        when (mode) {
+                                            VPinballStorageMode.INTERNAL -> {
+                                                viewModel.handleStorageMode(mode)
+                                            }
+                                            VPinballStorageMode.CUSTOM -> {
+                                                if (viewModel.storageMode == VPinballStorageMode.CUSTOM) {
+                                                    folderPickerLauncher.launch(null)
+                                                } else {
+                                                    folderPickerLauncher.launch(null)
+                                                }
                                             }
                                         }
-                                    }
-                                },
+                                    },
+                                )
+
+                                if (viewModel.storageMode == VPinballStorageMode.CUSTOM) {
+                                    Text(
+                                        text = viewModel.currentTablesPath,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(top = 8.dp, bottom = 8.dp).clickable { folderPickerLauncher.launch(null) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        SectionHeader(title = "Performance")
+
+                        RoundedCard {
+                            EnumSliderRow(
+                                label = "Max Texture Dimensions",
+                                options = VPinballMaxTexDimension.entries.toList(),
+                                value = viewModel.maxTexDimension,
+                                onValueChange = { viewModel.handleMaxTexDimension(value = it) },
+                                description = "Reduce this value if you experience crashes while loading tables.",
+                            )
+                        }
+                    }
+
+                    item {
+                        SectionHeader(title = "External DMD")
+
+                        RoundedCard {
+                            EnumMenuRow(
+                                label = "DMD Type",
+                                options = VPinballExternalDMD.entries.toList(),
+                                option = viewModel.externalDMD,
+                                onOptionChanged = { viewModel.handleExternalDMD(value = it) },
                             )
 
-                            if (viewModel.storageMode == VPinballStorageMode.CUSTOM) {
-                                Text(
-                                    text = viewModel.currentTablesPath,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 8.dp, bottom = 8.dp).clickable { folderPickerLauncher.launch(null) },
-                                )
-                            }
-                        }
-                    }
-                }
-
-                item {
-                    SectionHeader(title = "Performance")
-
-                    RoundedCard {
-                        EnumSliderRow(
-                            label = "Max Texture Dimensions",
-                            options = VPinballMaxTexDimension.entries.toList(),
-                            value = viewModel.maxTexDimension,
-                            onValueChange = { viewModel.handleMaxTexDimension(value = it) },
-                            description = "Reduce this value if you experience crashes while loading tables.",
-                        )
-                    }
-                }
-
-                item {
-                    SectionHeader(title = "External DMD")
-
-                    RoundedCard {
-                        EnumMenuRow(
-                            label = "DMD Type",
-                            options = VPinballExternalDMD.entries.toList(),
-                            option = viewModel.externalDMD,
-                            onOptionChanged = { viewModel.handleExternalDMD(value = it) },
-                        )
-
-                        if (viewModel.externalDMD != VPinballExternalDMD.NONE) {
-                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-
-                            if (viewModel.externalDMD == VPinballExternalDMD.DMD_SERVER) {
-                                IPAddressPortInputRow(
-                                    label = "DMDServer Address",
-                                    value = viewModel.dmdServerAddr,
-                                    validateAsIpAddress = true,
-                                    onValueChange = { viewModel.handleDMDServerAddr(value = it) },
-                                )
+                            if (viewModel.externalDMD != VPinballExternalDMD.NONE) {
                                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
-                                IPAddressPortInputRow(
-                                    label = "DMDServer Port",
-                                    value = viewModel.dmdServerPort.toString(),
-                                    validateAsIpAddress = false,
-                                    onValueChange = { viewModel.handleDMDServerPort(value = it.toInt()) },
-                                )
-                            } else if (viewModel.externalDMD == VPinballExternalDMD.ZEDMD_WIFI) {
-                                IPAddressPortInputRow(
-                                    label = "ZeDMD WiFi Address",
-                                    value = viewModel.zedmdWiFiAddr,
-                                    validateAsIpAddress = true,
-                                    onValueChange = { viewModel.handleZeDMDWiFiAddr(value = it) },
-                                )
+                                if (viewModel.externalDMD == VPinballExternalDMD.DMD_SERVER) {
+                                    IPAddressPortInputRow(
+                                        label = "DMDServer Address",
+                                        value = viewModel.dmdServerAddr,
+                                        validateAsIpAddress = true,
+                                        onValueChange = { viewModel.handleDMDServerAddr(value = it) },
+                                    )
+                                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+                                    IPAddressPortInputRow(
+                                        label = "DMDServer Port",
+                                        value = viewModel.dmdServerPort.toString(),
+                                        validateAsIpAddress = false,
+                                        onValueChange = { viewModel.handleDMDServerPort(value = it.toInt()) },
+                                    )
+                                } else if (viewModel.externalDMD == VPinballExternalDMD.ZEDMD_WIFI) {
+                                    IPAddressPortInputRow(
+                                        label = "ZeDMD WiFi Address",
+                                        value = viewModel.zedmdWiFiAddr,
+                                        validateAsIpAddress = true,
+                                        onValueChange = { viewModel.handleZeDMDWiFiAddr(value = it) },
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    Text(
-                        text =
-                            buildAnnotatedString {
-                                append("Send PinMAME and FlexDMD DMDs to ZeDMD and Pixelcade devices using ")
-                                withLink(LinkAnnotation.Url(Link.LIBDMDUTIL.url, TextLinkStyles(style = SpanStyle(color = Color.VpxRed)))) {
-                                    append("DMDServer")
-                                }
-                                append(" and ")
-                                withLink(LinkAnnotation.Url(Link.ZEDMDOS.url, TextLinkStyles(style = SpanStyle(color = Color.VpxRed)))) {
-                                    append("ZeDMDOS")
-                                }
-                                append(".")
-                            },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
-                    )
-                }
-
-                item {
-                    SectionHeader(title = "Web Server")
-
-                    RoundedCard {
-                        SwitchRow(label = "Enabled", isChecked = viewModel.webServer, onCheckedChange = { viewModel.handleWebServer(value = it) })
-
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-
-                        IPAddressPortInputRow(
-                            label = "Web Server Port",
-                            value = viewModel.webServerPort.toString(),
-                            onValueChange = { viewModel.handleWebServerPort(value = it.toInt()) },
-                            validateAsIpAddress = false,
-                        )
-                    }
-
-                    if (webServerURL.isNotEmpty()) {
                         Text(
                             text =
                                 buildAnnotatedString {
-                                    append("Web Server is running and can be accessed at: ")
-                                    withLink(LinkAnnotation.Url(webServerURL, TextLinkStyles(style = SpanStyle(color = Color.VpxRed)))) {
-                                        append(webServerURL)
+                                    append("Send PinMAME and FlexDMD DMDs to ZeDMD and Pixelcade devices using ")
+                                    withLink(LinkAnnotation.Url(Link.LIBDMDUTIL.url, TextLinkStyles(style = SpanStyle(color = Color.VpxRed)))) {
+                                        append("DMDServer")
                                     }
+                                    append(" and ")
+                                    withLink(LinkAnnotation.Url(Link.ZEDMDOS.url, TextLinkStyles(style = SpanStyle(color = Color.VpxRed)))) {
+                                        append("ZeDMDOS")
+                                    }
+                                    append(".")
                                 },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
                         )
-                    } else {
-                        Text(
-                            text = "Web Server is not running.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
-                        )
                     }
-                }
 
-                if (!BuildConfig.IS_VR) {
                     item {
-                        SectionHeader(title = "Miscellaneous")
+                        SectionHeader(title = "Web Server")
 
                         RoundedCard {
-                            SwitchRow(
-                                label = "Force VR Rendering Mode",
-                                isChecked = viewModel.renderingModeOverride,
-                                onCheckedChange = { viewModel.handleRenderingModeOverride(value = it) },
-                                description =
-                                    "Provide table scripts with `RenderingMode=2` " +
-                                        "so backbox and cabinet are rendered. Useful for tables that do not provide FSS support.",
+                            SwitchRow(label = "Enabled", isChecked = viewModel.webServer, onCheckedChange = { viewModel.handleWebServer(value = it) })
+
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+                            IPAddressPortInputRow(
+                                label = "Web Server Port",
+                                value = viewModel.webServerPort.toString(),
+                                onValueChange = { viewModel.handleWebServerPort(value = it.toInt()) },
+                                validateAsIpAddress = false,
+                            )
+                        }
+
+                        if (webServerURL.isNotEmpty()) {
+                            Text(
+                                text =
+                                    buildAnnotatedString {
+                                        append("Web Server is running and can be accessed at: ")
+                                        withLink(LinkAnnotation.Url(webServerURL, TextLinkStyles(style = SpanStyle(color = Color.VpxRed)))) {
+                                            append(webServerURL)
+                                        }
+                                    },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
+                            )
+                        } else {
+                            Text(
+                                text = "Web Server is not running.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
                             )
                         }
                     }
-                }
 
-                item {
-                    SectionHeader(title = "Advanced")
+                    if (!BuildConfig.IS_VR) {
+                        item {
+                            SectionHeader(title = "Miscellaneous")
 
-                    RoundedCard {
-                        ActionRow(
-                            label = "Export vpinball.log...",
-                            labelColor = Color.VpxRed,
-                            onClick = { onViewFile(File(VPinballManager.getPath(VPinballPath.PREFERENCES), "vpinball.log")) },
-                            showDisclosure = false,
-                        )
-                    }
-                }
-
-                item {
-                    RoundedCard {
-                        ActionRow(
-                            label = "Export VPinballX.ini...",
-                            labelColor = Color.VpxRed,
-                            onClick = { onViewFile(File(VPinballManager.getPath(VPinballPath.PREFERENCES), "VPinballX.ini")) },
-                            showDisclosure = false,
-                        )
-                    }
-                }
-
-                item {
-                    SectionHeader(title = "Support")
-
-                    RoundedCard {
-                        ActionRow(label = "Learn More", onClick = { Link.DOCS.open(context) })
-
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-
-                        ActionRow(
-                            label = "Contact Us",
-                            onClick = {
-                                val intent =
-                                    Intent(Intent.ACTION_SEND).apply {
-                                        type = "message/rfc822"
-                                        putExtra(Intent.EXTRA_EMAIL, arrayOf("jsm174@gmail.com"))
-                                        putExtra(Intent.EXTRA_SUBJECT, "Visual Pinball Feedback")
-                                    }
-
-                                context.startActivity(Intent.createChooser(intent, "Choose an Email Client"))
-                            },
-                        )
-
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-
-                        ActionRow(label = "Discord (Virtual Pinball Chat)", onClick = { Link.DISCORD.open(context) })
-                    }
-                }
-
-                item {
-                    SectionHeader(title = "Credits")
-
-                    RoundedCard {
-                        val credits = Credit.entries.filter { it != Credit.VR_PORT || BuildConfig.IS_VR }
-                        credits.forEachIndexed { index, credit ->
-                            CreditRow(credit = credit, context = LocalContext.current)
-
-                            if (index < credits.size - 1) {
-                                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                            RoundedCard {
+                                SwitchRow(
+                                    label = "Force VR Rendering Mode",
+                                    isChecked = viewModel.renderingModeOverride,
+                                    onCheckedChange = { viewModel.handleRenderingModeOverride(value = it) },
+                                    description =
+                                        "Provide table scripts with `RenderingMode=2` " +
+                                            "so backbox and cabinet are rendered. Useful for tables that do not provide FSS support.",
+                                )
                             }
                         }
                     }
-                }
 
-                item { RoundedCard { ActionRow(label = "License", onClick = { Link.LICENSES.open(context) }) } }
+                    item {
+                        SectionHeader(title = "Advanced")
 
-                item {
-                    RoundedCard {
-                        ActionRow(label = "Reset", labelColor = Color.VpxRed, onClick = { showResetDialog = true }, showDisclosure = false)
+                        RoundedCard {
+                            ActionRow(
+                                label = "Export vpinball.log...",
+                                labelColor = Color.VpxRed,
+                                onClick = { onViewFile(File(VPinballManager.getPath(VPinballPath.PREFERENCES), "vpinball.log")) },
+                                showDisclosure = false,
+                            )
+                        }
                     }
-                }
 
-                item {
-                    Text(
-                        text = VPinballManager.getVersionString(),
-                        style = MaterialTheme.typography.bodySmall,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
-                    )
-                }
-            }
-        },
-    )
+                    item {
+                        RoundedCard {
+                            ActionRow(
+                                label = "Export VPinballX.ini...",
+                                labelColor = Color.VpxRed,
+                                onClick = { onViewFile(File(VPinballManager.getPath(VPinballPath.PREFERENCES), "VPinballX.ini")) },
+                                showDisclosure = false,
+                            )
+                        }
+                    }
 
-    if (showResetDialog) {
-        val coroutineScope = rememberCoroutineScope()
+                    item {
+                        SectionHeader(title = "Support")
 
-        ModalBottomSheet(
-            onDismissRequest = { showResetDialog = false },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surface,
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                RoundedCard {
-                    TextButton(
-                        onClick = {
-                            viewModel.handleResetAllSettings()
-                            showResetDialog = false
-                            coroutineScope.launch { onDone() }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
+                        RoundedCard {
+                            ActionRow(label = "Learn More", onClick = { Link.DOCS.open(context) })
+
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+                            ActionRow(
+                                label = "Contact Us",
+                                onClick = {
+                                    val intent =
+                                        Intent(Intent.ACTION_SEND).apply {
+                                            type = "message/rfc822"
+                                            putExtra(Intent.EXTRA_EMAIL, arrayOf("jsm174@gmail.com"))
+                                            putExtra(Intent.EXTRA_SUBJECT, "Visual Pinball Feedback")
+                                        }
+
+                                    context.startActivity(Intent.createChooser(intent, "Choose an Email Client"))
+                                },
+                            )
+
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+                            ActionRow(label = "Discord (Virtual Pinball Chat)", onClick = { Link.DISCORD.open(context) })
+                        }
+                    }
+
+                    item {
+                        SectionHeader(title = "Credits")
+
+                        RoundedCard {
+                            val credits = Credit.entries.filter { it != Credit.VR_PORT || BuildConfig.IS_VR }
+                            credits.forEachIndexed { index, credit ->
+                                CreditRow(credit = credit, context = LocalContext.current)
+
+                                if (index < credits.size - 1) {
+                                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                                }
+                            }
+                        }
+                    }
+
+                    item { RoundedCard { ActionRow(label = "License", onClick = { Link.LICENSES.open(context) }) } }
+
+                    item {
+                        RoundedCard {
+                            ActionRow(label = "Reset", labelColor = Color.VpxRed, onClick = { showResetDialog = true }, showDisclosure = false)
+                        }
+                    }
+
+                    item {
                         Text(
-                            text = "Reset All Settings",
-                            color = Color.VpxRed,
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Normal,
+                            text = VPinballManager.getVersionString(),
+                            style = MaterialTheme.typography.bodySmall,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
                         )
                     }
                 }
+            },
+        )
 
-                Spacer(modifier = Modifier.height(8.dp))
+        if (showResetDialog) {
+            val coroutineScope = rememberCoroutineScope()
 
-                RoundedCard {
-                    TextButton(onClick = { showResetDialog = false }, modifier = Modifier.fillMaxWidth()) {
-                        Text(text = "Cancel", color = Color.VpxRed, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            InlineSheet(onDismissRequest = { showResetDialog = false }) {
+                Column {
+                    RoundedCard {
+                        TextButton(
+                            onClick = {
+                                viewModel.handleResetAllSettings()
+                                showResetDialog = false
+                                coroutineScope.launch { onDone() }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "Reset All Settings",
+                                color = Color.VpxRed,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Normal,
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    RoundedCard {
+                        TextButton(onClick = { showResetDialog = false }, modifier = Modifier.fillMaxWidth()) {
+                            Text(text = "Cancel", color = Color.VpxRed, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }
@@ -665,40 +660,49 @@ private fun IPAddressPortInputRow(
 
     fun isValidPort(value: String): Boolean = value.toIntOrNull()?.let { it in 0..65535 } == true
 
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier.padding(vertical = 8.dp)) {
-        Text(text = label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+    // Edited in place instead of using an AlertDialog, which crashes in the VR shell (see InlineSheet)
+    Column(modifier = modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
+            Text(text = label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
 
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.clickable { isDialogOpen = true },
-        )
-    }
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier =
+                    Modifier.clickable {
+                        tempValue = TextFieldValue(value)
+                        isDialogOpen = true
+                    },
+            )
+        }
 
-    if (isDialogOpen) {
-        AlertDialog(
-            title = { Text(text = label, style = MaterialTheme.typography.titleMedium) },
-            text = {
-                OutlinedTextField(
-                    value = tempValue,
-                    onValueChange = { tempValue = it },
-                    colors =
-                        OutlinedTextFieldDefaults.colors(
-                            cursorColor = Color.VpxRed,
-                            selectionColors = TextSelectionColors(handleColor = Color.Transparent, backgroundColor = Color.VpxRed.copy(alpha = 0.5f)),
-                            focusedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        ),
-                    singleLine = true,
-                    modifier = Modifier.focusRequester(focusRequester),
-                )
-                LaunchedEffect(Unit) {
-                    tempValue = tempValue.copy(selection = TextRange(tempValue.text.length))
-                    focusRequester.requestFocus()
+        if (isDialogOpen) {
+            OutlinedTextField(
+                value = tempValue,
+                onValueChange = { tempValue = it },
+                colors =
+                    OutlinedTextFieldDefaults.colors(
+                        cursorColor = Color.VpxRed,
+                        selectionColors = TextSelectionColors(handleColor = Color.Transparent, backgroundColor = Color.VpxRed.copy(alpha = 0.5f)),
+                        focusedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+            )
+            LaunchedEffect(Unit) {
+                tempValue = tempValue.copy(selection = TextRange(tempValue.text.length))
+                focusRequester.requestFocus()
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { isDialogOpen = false }) {
+                    Text(
+                        text = "Cancel",
+                        color = Color.VpxRed,
+                        fontSize = MaterialTheme.typography.titleMedium.fontSize,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
-            },
-            onDismissRequest = {},
-            confirmButton = {
                 TextButton(
                     onClick = {
                         onValueChange(tempValue.text)
@@ -718,18 +722,8 @@ private fun IPAddressPortInputRow(
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { isDialogOpen = false }) {
-                    Text(
-                        text = "Cancel",
-                        color = Color.VpxRed,
-                        fontSize = MaterialTheme.typography.titleMedium.fontSize,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            },
-        )
+            }
+        }
     }
 }
 

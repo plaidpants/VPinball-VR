@@ -79,6 +79,40 @@ void HomePage::BuildPage()
       AddItem(std::make_unique<InGameUIItem>("Quit Table"s, "Select to leave this table and go back to the table list"s,
          [this]() { m_player->m_ptable->QuitPlayer(Player::CS_CLOSE_CAPTURE_SCREENSHOT); }));
 
+   #ifdef ENABLE_BGFX
+   // Replace the picture of the table list, which is otherwise only taken once, when leaving a table which has none
+   if (g_isMobile && m_player->m_vrDevice)
+      AddItem(std::make_unique<InGameUIItem>("Take Table Picture"s, "Select to close this menu and, 2 seconds later, use what you are looking at as the picture of this table in the table list"s,
+         [this]()
+         {
+            std::filesystem::path path = m_player->m_ptable->m_filename;
+            path.replace_extension(".png"); // The table list uses it first, so replace it if there is one
+            if (!FileExists(path))
+               path.replace_extension(".jpg");
+            m_player->m_liveUI->HideUI();
+            m_player->m_liveUI->PushNotification("Look at the table: taking its picture..."s, 800);
+            // The delay lets the menu and the message disappear
+            m_player->m_renderer->m_renderDevice->CaptureScreenshot({ m_player->m_playfieldWnd }, { path },
+               [path](const bool success)
+               {
+                  if (success)
+                     PLOGI << "Table picture saved: " << path.string();
+                  else
+                     PLOGE << "Failed to save table picture: " << path.string();
+                  // Called by the render thread, while messages belong to the main one
+                  g_pplayer->m_pluginManager.GetMsgAPI().RunOnMainThread(
+                     g_pplayer->m_pluginAPI.GetVPXEndPointId(), 0.0,
+                     [](void* userData)
+                     {
+                        if (g_pplayer && g_pplayer->m_liveUI)
+                           g_pplayer->m_liveUI->PushNotification(userData ? "Picture saved, the table list will show it"s : "The picture could not be saved"s, 2500);
+                     },
+                     success ? g_pplayer : nullptr);
+               },
+               180);
+         }));
+   #endif
+
    ////////////////////////////////////////////////////////////////////////////////////////////////
    AddItem(std::make_unique<InGameUIItem>(InGameUIItem::LabelType::Header, "Table options"s));
 

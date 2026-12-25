@@ -524,11 +524,11 @@ void Renderer::GetScaledSize(const float scale, int& width, int& height) const
          width = RenderDevice::TestSizes[test - 1].first;
          height = RenderDevice::TestSizes[test - 1].second;
       }
-      else if (scale > 0.55f && scale < 1.f)
+      else if (scale < 1.f)
       {
          // At some sizes, the GPU of the Quest 3 & 3S leaves empty tiles in the second eye (black bar and lines) when there are many triangles, so only
          // use sizes which are known to be right. 60% was 1008x1056 which is one of the wrong ones, while there is no defect with 1024x1152
-         const float step = 0.1f * roundf(scale * 10.f);
+         const float step = max(0.1f * roundf(scale * 10.f), 0.6f);
          width = (int)((float)m_renderWidth * step + 0.5f);
          height = (int)((float)m_renderHeight * step + 0.5f);
          if (step < 0.65f)
@@ -3119,12 +3119,15 @@ void Renderer::RenderFrame()
    RenderTarget* previousFrame = nullptr;
    #if defined(ENABLE_XR) && defined(ENABLE_BGFX)
    const bool displayTest = m_renderDevice->m_displayTest != RenderDevice::TestNone;
-   const bool displayTestEnded = m_displayTestRunning && !displayTest;
-   m_displayTestRunning = displayTest;
-   if (m_stereo3D == STEREO_VR && (g_pplayer->m_vrDevice->IsAutoResolutionEnabled() || displayTest || displayTestEnded))
+   #ifdef __ANDROID__
+   constexpr bool liveScale = true; // The selected resolution is applied at once
+   #else
+   constexpr bool liveScale = false;
+   #endif
+   if (m_stereo3D == STEREO_VR && (g_pplayer->m_vrDevice->IsAutoResolutionEnabled() || displayTest || liveScale))
    {
       RenderTarget* const lastRender = GetBackBufferTexture();
-      const float scale = g_pplayer->m_vrDevice->IsAutoResolutionEnabled() ? g_pplayer->m_vrDevice->GetAutoResolutionScale() : min(m_table->m_settings.GetPlayer_AAFactor(), 1.f);
+      const float scale = g_pplayer->m_vrDevice->IsAutoResolutionEnabled() ? g_pplayer->m_vrDevice->GetAutoResolutionScale() : m_table->m_settings.GetPlayer_AAFactor();
       if (SetRenderScale(scale))
          previousFrame = lastRender; // The previous frame was not rendered at the new resolution
    }

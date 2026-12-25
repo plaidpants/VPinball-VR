@@ -251,6 +251,33 @@ void GraphicSettingsPage::BuildPage()
 
    AddItem(std::make_unique<InGameUIItem>(InGameUIItem::LabelType::Header, "Antialiasing quality"s));
 
+   #if defined(ENABLE_XR) && defined(__ANDROID__)
+   // Only offer sizes which are correctly handled by the GPU of the headset (see Renderer::GetScaledSize)
+   const bool resolutionSteps = m_player->IsVR();
+   if (resolutionSteps)
+   {
+      const auto getStep = [this](const Settings& settings)
+      { return settings.GetPlayerVR_AutoResolution() ? 0 : 1 + clamp(static_cast<int>(roundf(settings.GetPlayer_AAFactor() * 10.f)) - 6, 0, 4); };
+      AddItem(std::make_unique<InGameUIItem>( //
+         VPX::Properties::EnumPropertyDef(""s, ""s, "Resolution"s, "Automatic follows the speed of each table, to keep the game smooth.\nOtherwise, part of the full resolution of the headset."s, false, 0, 0,
+            vector<string> { "Automatic"s, "60 %"s, "70 %"s, "80 %"s, "90 %"s, "100 %"s }), //
+         [this, getStep]() { return getStep(m_player->m_ptable->m_settings); }, // Live
+         [this, getStep](const Settings&) { return getStep(m_player->m_ptable->m_settings); }, // Directly persisted
+         [this](int, int v)
+         {
+            Settings& settings = m_player->m_ptable->m_settings;
+            if (v > 0)
+               settings.SetPlayer_AAFactor(static_cast<float>(5 + v) * 0.1f, false);
+            settings.SetPlayerVR_AutoResolution(v == 0, false);
+            m_player->m_vrDevice->SetAutoResolutionEnabled(v == 0);
+         }, //
+         [](Settings&) { /* Directly persisted */ }, [](int, Settings&, bool) { /* Directly persisted */ }));
+   }
+   #else
+   constexpr bool resolutionSteps = false;
+   #endif
+
+   if (!resolutionSteps)
    // TODO this property is directly persisted. It does not follow the overall UI design: App/Table/Live state => Implement live state (will also enable table override)
    AddItem(std::make_unique<InGameUIItem>( //
       Settings::m_propPlayer_AAFactor, 100.f, "%4.1f %%"s, //
@@ -292,7 +319,8 @@ void GraphicSettingsPage::BuildPage()
    #if defined(ENABLE_XR)
    if (m_player->IsVR())
    {
-      AddItem(std::make_unique<InGameUIItem>( //
+      if (!resolutionSteps)
+         AddItem(std::make_unique<InGameUIItem>( //
          Settings::m_propPlayerVR_AutoResolution, //
          [this]() { return m_player->m_ptable->m_settings.GetPlayerVR_AutoResolution(); }, //
          [this](bool v)

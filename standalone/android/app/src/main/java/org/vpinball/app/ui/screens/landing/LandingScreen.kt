@@ -254,7 +254,7 @@ fun LandingScreen(
                                     )
                                 }
                                 Text(
-                                    text = "VR Port by Sgt.Bilko - PortRoyale.online",
+                                    text = "Based on Visual Pinball X and its VR port by Sgt.Bilko",
                                     color = Color.VpxDarkYellow,
                                     fontSize = 13.sp,
                                     maxLines = 1,
@@ -314,7 +314,7 @@ fun LandingScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Image(
-                            painter = painterResource(id = R.drawable.img_vpinball_logo),
+                            painter = painterResource(id = R.drawable.img_app_logo),
                             contentDescription = null,
                             modifier = Modifier.height(44.dp).padding(top = 8.dp),
                         )

@@ -17,8 +17,8 @@ permissions:
   contents: read
 
 env:
-  APP_NAME: '' # Not decided yet
-  APP_ID: ''
+  APP_NAME: Free Play Pinball
+  APP_ID: io.github.plaidpants.freeplaypinball # Never change it: it would be another application, without the tables of the users
 
 jobs:
   check:

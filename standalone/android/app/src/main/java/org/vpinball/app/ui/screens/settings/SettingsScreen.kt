@@ -332,23 +332,11 @@ fun SettingsScreen(
 
                             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
-                            ActionRow(
-                                label = "Contact Us",
-                                onClick = {
-                                    val intent =
-                                        Intent(Intent.ACTION_SEND).apply {
-                                            type = "message/rfc822"
-                                            putExtra(Intent.EXTRA_EMAIL, arrayOf("jsm174@gmail.com"))
-                                            putExtra(Intent.EXTRA_SUBJECT, "Visual Pinball Feedback")
-                                        }
-
-                                    context.startActivity(Intent.createChooser(intent, "Choose an Email Client"))
-                                },
-                            )
+                            ActionRow(label = "Report a Problem", onClick = { Link.ISSUES.open(context) })
 
                             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
-                            ActionRow(label = "Discord (Virtual Pinball Chat)", onClick = { Link.DISCORD.open(context) })
+                            ActionRow(label = "Discord (Visual Pinball community)", onClick = { Link.DISCORD.open(context) })
                         }
                     }
 
@@ -356,7 +344,7 @@ fun SettingsScreen(
                         SectionHeader(title = "Credits")
 
                         RoundedCard {
-                            val credits = Credit.entries.filter { it != Credit.VR_PORT || BuildConfig.IS_VR }
+                            val credits = Credit.entries.filter { (it != Credit.VR_PORT && it != Credit.FREE_PLAY_PINBALL) || BuildConfig.IS_VR }
                             credits.forEachIndexed { index, credit ->
                                 CreditRow(credit = credit, context = LocalContext.current)
 

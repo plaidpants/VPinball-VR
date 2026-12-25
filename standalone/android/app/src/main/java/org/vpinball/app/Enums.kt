@@ -7,8 +7,10 @@ import androidx.browser.customtabs.CustomTabsIntent
 import java.io.File
 
 enum class Link(val url: String) {
-    DOCS("https://github.com/vpinball/vpinball/blob/master/standalone/docs/ios/README.md"),
-    TROUBLESHOOTING("https://github.com/vpinball/vpinball/blob/master/standalone/docs/ios/README.md#troubleshooting"),
+    DOCS("https://github.com/plaidpants/VPinball-VR#readme"),
+    TROUBLESHOOTING("https://github.com/plaidpants/VPinball-VR#readme"),
+    ISSUES("https://github.com/plaidpants/VPinball-VR/issues"), // Not to the authors of Visual Pinball, which do not support this version
+    VR_PORT("https://portroyale.online/vpinball.html"),
     DISCORD("https://discord.com/channels/652274650524418078/1323445406524248090"),
     LICENSES("https://github.com/vpinball/vpinball/blob/master/LICENSE"),
     ZEDMDOS("https://github.com/PPUC/zedmdos"),
@@ -33,7 +35,8 @@ enum class Link(val url: String) {
 }
 
 enum class Credit(val displayName: String, val authors: String? = null, val link: Link? = null) {
-    VR_PORT("Meta Quest & PICO VR Port by Sgt.Bilko"), // Only listed in VR builds
+    FREE_PLAY_PINBALL("Free Play Pinball", "plaidpants. Unofficial version, not made nor supported by the Visual Pinball team", Link.DOCS),
+    VR_PORT("Meta Quest & PICO VR Port by Sgt.Bilko", link = Link.VR_PORT), // Only listed in VR builds
     VPINBALL(
         "Visual Pinball",
         "toxieainc, vbousquet, fuzzelhjb, jsm174, c-f-h, francisdb, bcd, cupidsf, djrobx, brandrew2, mjrgh, koadic76, shagendo, Nicals, horseyhorsey, CraftedCart, superhac, snail_gary, Matthias Buecher, Le-Syl21, baxelrod-bdai, YellowLabrador, claytgreene, markmon, JockeJarre, WildCoder, ScaryG, nkissebe, mkalkbrenner, freezy, Wylted1, WizardsHat, RandyDavis2000, ntleverenz, latsao, Chickenzilla, Yuki, teamsuperpanda, surtarso, RockfordRoe, ravarcade, poiuyterry, omigeot, manofwar32, LeHaine, KutsuyaYuki, kaicherry, joni999, jmarzka, droscoe, cschmidtpxc, CapitaineSheridan, Billiam, andremichi, evilwraith, gitfool, cwick, Pyrrvs, hughfitzgerald, dekay, dynajoe, Herschel, colas-sebastien, nicolaspr56, herrMirto, mcragun, garybrowndev, kara2010",

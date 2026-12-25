@@ -29,7 +29,7 @@ fun SplashScreen(modifier: Modifier = Modifier) {
                 Spacer(modifier = Modifier.weight(1f))
 
                 Image(
-                    painter = painterResource(id = R.drawable.img_vpinball_logo),
+                    painter = painterResource(id = R.drawable.img_app_logo),
                     contentDescription = null,
                     modifier = Modifier.weight(1f).align(Alignment.CenterHorizontally),
                 )

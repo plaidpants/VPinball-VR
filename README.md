@@ -1,28 +1,36 @@
-# Visual Pinball
+# Free Play Pinball
 
-[![Sponsor](https://img.shields.io/badge/Sponsor-SgtBilko76-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/SgtBilko76)
+An unofficial version of [Visual Pinball X](https://github.com/vpinball/vpinball) which runs directly on **Meta Quest** headsets, without a PC. It is free and open source.
 
+It is based on the [VR port by Sgt.Bilko](https://github.com/SgtBilko76/VPinball-VR), with a focus on speed and on tables which were not made for VR. It is not made, endorsed nor supported by the Visual Pinball team, Sgt.Bilko, Meta or any pinball manufacturer: please [report problems here](https://github.com/plaidpants/VPinball-VR/issues), not to them.
 
-## Standalone VR port for Meta Quest and PICO
+**Status: beta.** Only tested on a Quest 3S. It should also run on Quest 3 and PICO headsets, which are not tested yet.
 
-**Download, install guide, controls and pictures: [portroyale.online/vpinball.html](https://portroyale.online/vpinball.html)**
+## Install
 
-This fork builds Visual Pinball X as a **standalone VR app** for **Meta Quest** (tested on Quest 3) and **PICO** headsets (OpenXR, Vulkan). **One APK for both**: it uses the Khronos OpenXR loader, so the headset's own runtime takes over. No PC, no streaming: tables and ROMs live on the headset.
+1. Download the APK from the [releases](https://github.com/plaidpants/VPinball-VR/releases)
+2. Install it with [SideQuest](https://sidequestvr.com) or `adb install -r <file>.apk` (developer mode must be enabled on the headset)
+3. Start it from *Library > Unknown Sources*
+4. Add tables with the **+** button. **No table nor ROM is included**: only use the ones you have the right to use
 
-**[Download the latest release](https://github.com/SgtBilko76/VPinball-VR/releases)** - more ports at **[portroyale.online](https://portroyale.online)**.
+## Features
 
+- Resolution and refresh rate adjusted while playing to stay smooth, table shaders and parts optimized for the headset
+- Backglass rebuilt from the desktop picture of tables not designed for VR, in a standard cabinet
+- Tables can be brightened with a room light, or toned down with the bloom and maximum light settings
+- Volume levelled between tables
+- Mixed reality (passthrough), VR room switching, adjustable table position, angle, size and distance
+- Standard score displays for tables without their own 3D display
 - **Table downloader**: pick tables from a link you provide (an Internet Archive item or your own list of files), what each table needs is installed with it. No link is included: only use tables and ROMs you have the right to use
-- Main menu on a curved screen in VR, left stick click switches between mixed reality and a black VR space
-- Mixed reality (passthrough) switchable from the in-game menu
-- Backglass rebuilt from the desktop backdrop for tables not designed for VR, including EM score reels
-- VR room switching, adjustable table position, angle, size and distance
-- Standard DMD and segment score displays for tables without their own 3D display
-
-Table script overrides that switch on the VR room of tables shipping with it disabled are in [quest-overrides](quest-overrides).
+- Search and filters in the table list, table pictures taken while playing
 
 ## Controls
 
-![Visual Pinball X VR controller mapping](docs/controls.webp)
+![Controller mapping](docs/controls.webp)
+
+## License and credits
+
+Visual Pinball X is made by the Visual Pinball development team, and the VR port this is based on by Sgt.Bilko. See [LICENSE](LICENSE): parts of the code are under the GPLv3+, others under a license which forbids selling or commercial use. The source code of each release is in this repository.
 
 Everything below is the upstream Visual Pinball documentation.
 

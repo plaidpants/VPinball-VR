@@ -26,6 +26,8 @@ private:
       XrActionType type;
       bool isActive = false;
       uint16_t pinInputId;
+      int squeezeClickId = -1; // Button also triggered by an analog grip
+      bool squeezed = false;
       int viewAdjustAxis = -1; // Index in m_viewAdjustAxes (left X, left Y, right X, right Y) for the sticks (used by the view adjust modes)
    };
 
@@ -90,6 +92,7 @@ public:
             : path == "/user/hand/right/input/thumbstick/x"                  ? 2
             : path == "/user/hand/right/input/thumbstick/y"                  ? 3
                                                                              : -1;
+         tracker.squeezeClickId = path == "/user/hand/left/input/squeeze/value" ? 4 : path == "/user/hand/right/input/squeeze/value" ? 5 : -1;
          actionId++;
 
          XrActionCreateInfo actionInfo { XR_TYPE_ACTION_CREATE_INFO };
@@ -215,6 +218,16 @@ public:
                // -1 .. 1 for sticks / 0 (unpressed) .. 1 (pressed) for triggers
                //PLOGI << "[ANA] " << t.path << " -> " << value;
                m_pininput.PushAxisEvent(m_joyId, t.pinInputId, usec() * 1000ULL, value);
+               // Many controllers (like the ones of the Quest) only have an analog grip while actions are mapped to its click
+               if (t.squeezeClickId >= 0)
+               {
+                  const bool pressed = value > (t.squeezed ? 0.4f : 0.6f);
+                  if (pressed != t.squeezed)
+                  {
+                     t.squeezed = pressed;
+                     m_pininput.PushButtonEvent(m_joyId, static_cast<uint16_t>(t.squeezeClickId), usec() * 1000ULL, pressed);
+                  }
+               }
             }
          }
       }

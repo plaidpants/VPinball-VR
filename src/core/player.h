@@ -224,9 +224,13 @@ private:
    void PrepareFrame();
    #if defined(ENABLE_XR) && defined(__ANDROID__)
    void UpdateDisplayTest();
+public:
+   void RequestDisplayTest() { m_displayTestRequested = true; }
+private:
    uint32_t m_displayTestHoldStart = 0;
-   uint32_t m_displayTestCaptureTime = 0;
-   bool m_displayTestHandled = false;
+   uint32_t m_displayTestTime = 0;
+   bool m_displayTestRequested = false;
+   bool m_displayTestCaptured = false;
    unsigned int m_displayTestNotification = 0;
    #endif
    void SubmitFrame();

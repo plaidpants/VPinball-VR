@@ -322,8 +322,8 @@ public:
       unsigned int faint = 0;
    } m_skippedParts, m_frameSkippedParts;
 
-   // Display tests, selected while playing by holding both grips: each one disables a rendering step, to find the one which causes a defect
-   enum DisplayTest { TestNone, TestNormal, TestLargerSize, TestAlignedSize, TestBackground, TestNoMask, TestNoTransmission, TestNoBloom, TestNoAntialias, TestFullShaders, TestCount };
+   // Display tests, run while playing from the graphic settings page or by holding both grips: each one disables a rendering step, to find the one which causes a defect
+   enum DisplayTest { TestNone, TestNormal, TestFullOutput, TestLargerSize, TestAlignedSize, TestAlignedSize128, TestBackground, TestNoTransmission, TestNoBloom, TestNoAntialias, TestFullShaders, TestCount };
    std::atomic<int> m_displayTest = TestNone;
    std::atomic<int> m_eyeCaptureRequest = TestNone;
    std::atomic<bool> m_logDraws = false; // Request logging the list of draw calls

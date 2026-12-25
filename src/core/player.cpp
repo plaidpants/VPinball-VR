@@ -2521,37 +2521,46 @@ void Player::FramePacingGameLoop()
 extern void PrecompSplineTonemap(const float displayMaxLum, float out[6]);
 
 #if defined(ENABLE_XR) && defined(__ANDROID__)
-// Holding both grips for one second goes through a list of tests, each one disabling a step of the rendering and sending both images to the log.
-// This allows to find what causes a display defect that can only be seen in the headset
+// Goes through a list of tests, each one changing or disabling a step of the rendering and sending both images to the log.
+// This allows to find what causes a display defect that can only be seen in the headset. Started from the settings, or by holding both grips
 void Player::UpdateDisplayTest()
 {
    if (m_vrDevice == nullptr)
       return;
    RenderDevice *const rd = m_renderer->m_renderDevice;
    const uint32_t now = msec();
-   if (m_displayTestCaptureTime != 0 && static_cast<int32_t>(now - m_displayTestCaptureTime) >= 0)
+
+   if (!m_pininput.IsPressed(m_pininput.GetLeftMagnaActionId()) || !m_pininput.IsPressed(m_pininput.GetRightMagnaActionId()))
+      m_displayTestHoldStart = 0;
+   else if (m_displayTestHoldStart == 0)
+      m_displayTestHoldStart = max(now, 1u);
+   else if (now - m_displayTestHoldStart > 1500 && rd->m_displayTest == RenderDevice::TestNone)
+      m_displayTestRequested = true;
+
+   if (m_liveUI->m_inGameUI.IsVisible())
+   { // Some steps are different while the menu is opened
+      m_displayTestTime = now;
+      return;
+   }
+   const bool running = rd->m_displayTest != RenderDevice::TestNone;
+   if (!running && !m_displayTestRequested)
+      return;
+   if (running && !m_displayTestCaptured && now - m_displayTestTime > 2500)
    {
-      m_displayTestCaptureTime = 0;
+      m_displayTestCaptured = true;
       rd->m_logDraws = rd->m_displayTest == RenderDevice::TestNormal;
       rd->m_eyeCaptureRequest = rd->m_displayTest.load();
    }
-   if (!m_pininput.IsPressed(m_pininput.GetLeftMagnaActionId()) || !m_pininput.IsPressed(m_pininput.GetRightMagnaActionId()))
-   {
-      m_displayTestHoldStart = 0;
-      m_displayTestHandled = false;
+   if (now - m_displayTestTime < (running ? 6000u : 1000u))
       return;
-   }
-   if (m_displayTestHoldStart == 0)
-      m_displayTestHoldStart = max(now, 1u);
-   if (m_displayTestHandled || now - m_displayTestHoldStart < 1000)
-      return;
-   m_displayTestHandled = true;
+   m_displayTestRequested = false;
+   m_displayTestCaptured = false;
+   m_displayTestTime = now;
    const int test = (rd->m_displayTest + 1) % RenderDevice::TestCount;
    rd->m_displayTest = test;
-   m_displayTestCaptureTime = test == RenderDevice::TestNone ? 0 : max(now + 700, 1u);
-   static const string names[RenderDevice::TestCount] = { "Tests finished, back to normal"s, "Test 1: normal image"s, "Test 2: other resolution"s, "Test 3: rounded resolution"s, "Test 4: pink background"s, "Test 5: no lens mask"s,
-      "Test 6: no light through plastics"s, "Test 7: no bloom"s, "Test 8: no antialiasing"s, "Test 9: full shaders"s };
-   m_displayTestNotification = m_liveUI->PushNotification(names[test], 4000, m_displayTestNotification);
+   static const string names[RenderDevice::TestCount] = { "Tests finished, back to normal"s, "Test 1: normal image"s, "Test 2: enlarged by the game"s, "Test 3: other resolution"s, "Test 4: rounded resolution (96)"s,
+      "Test 5: rounded resolution (128)"s, "Test 6: pink background"s, "Test 7: no light through plastics"s, "Test 8: no bloom"s, "Test 9: no antialiasing"s, "Test 10: full shaders"s };
+   m_displayTestNotification = m_liveUI->PushNotification(names[test], 4500, m_displayTestNotification);
    PLOGI << "Display test: " << names[test];
 }
 #endif

@@ -277,6 +277,18 @@ void GraphicSettingsPage::BuildPage()
          m_notificationId = m_player->m_liveUI->PushNotification(message, 3000, m_notificationId);
       }));
 
+   #if defined(ENABLE_XR) && defined(__ANDROID__)
+   if (m_player->IsVR())
+   {
+      AddItem(std::make_unique<InGameUIItem>("Run the display tests"s, "Shows a list of tests for a few seconds each, once the menu is closed.\nThey are used to find what causes display defects."s,
+         [this]()
+         {
+            m_player->RequestDisplayTest();
+            m_notificationId = m_player->m_liveUI->PushNotification("Close the menu to start the tests."s, 4000, m_notificationId);
+         }));
+   }
+   #endif
+
    #if defined(ENABLE_XR)
    if (m_player->IsVR())
    {

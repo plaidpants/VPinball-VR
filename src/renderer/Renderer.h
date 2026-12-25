@@ -301,6 +301,7 @@ private:
       RenderTarget* m_motionBlur;
    };
    vector<ResolutionTargets> m_unusedTargets;
+   bool m_displayTestRunning = false;
    bool SetRenderScale(const float scale); // Returns true if the render targets were changed
    void SetupRenderSizeUniforms();
 

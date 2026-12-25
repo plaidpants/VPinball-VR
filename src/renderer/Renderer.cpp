@@ -521,6 +521,11 @@ bool Renderer::SetRenderScale(const float scale)
       width = min((width + 95) / 96 * 96, m_renderWidth);
       height = min((height + 31) / 32 * 32, m_renderHeight);
    }
+   else if (m_renderDevice->m_displayTest == RenderDevice::TestAlignedSize128)
+   {
+      width = min((width + 127) / 128 * 128, m_renderWidth);
+      height = min((height + 127) / 128 * 128, m_renderHeight);
+   }
    if (width == GetBackBufferTexture()->GetWidth() && height == GetBackBufferTexture()->GetHeight())
       return false;
    assert(m_pOffscreenMSAABackBufferTexture == nullptr); // BGFX only, which resolves MSAA by itself
@@ -3094,12 +3099,15 @@ void Renderer::RenderFrame()
    // Follow the resolution selected from the speed of the previous frames
    RenderTarget* previousFrame = nullptr;
    #if defined(ENABLE_XR) && defined(ENABLE_BGFX)
-   if (m_stereo3D == STEREO_VR && g_pplayer->m_vrDevice->IsAutoResolutionEnabled())
+   const bool displayTest = m_renderDevice->m_displayTest != RenderDevice::TestNone;
+   const bool displayTestEnded = m_displayTestRunning && !displayTest;
+   m_displayTestRunning = displayTest;
+   if (m_stereo3D == STEREO_VR && (g_pplayer->m_vrDevice->IsAutoResolutionEnabled() || displayTest || displayTestEnded))
    {
       RenderTarget* const lastRender = GetBackBufferTexture();
-      float scale = g_pplayer->m_vrDevice->GetAutoResolutionScale();
-      if (m_renderDevice->m_displayTest == RenderDevice::TestLargerSize)
-         scale = scale > 0.95f ? 0.9f : scale + 0.1f;
+      float scale = g_pplayer->m_vrDevice->IsAutoResolutionEnabled() ? g_pplayer->m_vrDevice->GetAutoResolutionScale() : min(m_table->m_settings.GetPlayer_AAFactor(), 1.f);
+      if (displayTest) // Always tested at the lowest resolution, where the defects are the most visible
+         scale = m_renderDevice->m_displayTest == RenderDevice::TestLargerSize ? 0.7f : 0.6f;
       if (SetRenderScale(scale))
          previousFrame = lastRender; // The previous frame was not rendered at the new resolution
    }
@@ -3175,7 +3183,7 @@ void Renderer::RenderFrame()
       #ifdef ENABLE_XR
       if (g_pplayer->IsVR())
       {
-         if (std::shared_ptr<MeshBuffer> mask = g_pplayer->m_vrDevice->GetVisibilityMask(); mask && m_renderDevice->m_displayTest != RenderDevice::TestNoMask)
+         if (std::shared_ptr<MeshBuffer> mask = g_pplayer->m_vrDevice->GetVisibilityMask(); mask)
          {
             // Very high depth bias to ensure being rendered before other opaque parts. The sort depth of a draw is depthBias - z
             // (see RenderDevice::DrawMesh), so it must be passed as a depth bias: a z of 200000 sorted the mask after them.
@@ -3273,7 +3281,8 @@ void Renderer::RenderFrame()
    // Not used while the menu is opened, to keep its text sharp.
    m_renderDevice->m_outputArea = {};
    #ifdef __ANDROID__
-   if (m_stereo3D == STEREO_VR && !hasStereoPass && !hasUpscalerPass && m_renderWidth > GetBackBufferTexture()->GetWidth() && !g_pplayer->m_liveUI->m_inGameUI.IsVisible())
+   if (m_stereo3D == STEREO_VR && !hasStereoPass && !hasUpscalerPass && m_renderWidth > GetBackBufferTexture()->GetWidth() && !g_pplayer->m_liveUI->m_inGameUI.IsVisible()
+      && m_renderDevice->m_displayTest != RenderDevice::TestFullOutput)
    {
       hasEnlargePass = false;
       m_renderDevice->m_outputArea = { m_renderDevice->GetOutputBackBuffer(), GetBackBufferTexture()->GetWidth(), GetBackBufferTexture()->GetHeight() };

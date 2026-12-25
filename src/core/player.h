@@ -222,6 +222,13 @@ public:
 
 private:
    void PrepareFrame();
+   #if defined(ENABLE_XR) && defined(__ANDROID__)
+   void UpdateDisplayTest();
+   uint32_t m_displayTestHoldStart = 0;
+   uint32_t m_displayTestCaptureTime = 0;
+   bool m_displayTestHandled = false;
+   unsigned int m_displayTestNotification = 0;
+   #endif
    void SubmitFrame();
    void SubmitLoadingFrame(const string& text, const float progress); // Display the loading progress, must own the frame mutex which is released
    void FinishFrame();

@@ -279,6 +279,19 @@ private:
    uint16_t m_vrScreenshotWidth = 0;
    uint16_t m_vrScreenshotHeight = 0;
    std::filesystem::path m_vrScreenshotFilename;
+
+   // Copy of what is sent to both eyes, written to the log (used to find the origin of display defects)
+   void ProcessEyeCapture(const RenderTarget* vrRenderTarget); // Before bgfx::frame when a target is given, after otherwise
+   struct EyeCapture
+   {
+      bgfx::TextureHandle tex = BGFX_INVALID_HANDLE;
+      vector<uint8_t> data;
+   } m_eyeCaptures[2];
+   uint32_t m_eyeCaptureReadyFrame = 0;
+   int m_eyeCaptureTest = 0;
+   uint16_t m_eyeCaptureWidth = 0, m_eyeCaptureHeight = 0; // Size of the textures
+   uint16_t m_eyeCaptureUsedWidth = 0, m_eyeCaptureUsedHeight = 0; // Part of the textures with an image
+   bool m_eyeCapturePending = false;
    #endif
    #endif
 
@@ -308,6 +321,12 @@ public:
       unsigned int outOfView = 0;
       unsigned int faint = 0;
    } m_skippedParts, m_frameSkippedParts;
+
+   // Display tests, selected while playing by holding both grips: each one disables a rendering step, to find the one which causes a defect
+   enum DisplayTest { TestNone, TestNormal, TestBackground, TestNoMask, TestNoTransmission, TestNoBloom, TestNoAntialias, TestFullShaders, TestCount };
+   std::atomic<int> m_displayTest = TestNone;
+   std::atomic<int> m_eyeCaptureRequest = TestNone;
+   std::atomic<bool> m_logDraws = false; // Request logging the list of draw calls
 
    std::atomic<bool> m_logPerformanceDetails = false; // Request logging batch statistics and GPU time per pass
    void StartPassProfiling();

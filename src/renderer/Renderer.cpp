@@ -1655,7 +1655,7 @@ void Renderer::DrawBulbLightBuffer()
          RenderItem(renderable, true);
    m_render_mask &= ~Renderer::LIGHT_BUFFER;
 
-   bool hasLight = m_renderDevice->GetCurrentPass()->GetCommandCount() > 0;
+   bool hasLight = m_renderDevice->GetCurrentPass()->GetCommandCount() > 0 && m_renderDevice->m_displayTest != RenderDevice::TestNoTransmission;
    if (hasLight)
    { // Only apply blur if we have actually rendered some lights
       RenderPass* renderPass = m_renderDevice->GetCurrentPass();
@@ -2223,7 +2223,7 @@ void Renderer::UpdateAmbientOcclusion(RenderTarget* renderedRT)
 
 bool Renderer::IsBloomEnabled() const
 {
-   return !m_bloomOff && (m_table->m_bloom_strength > 0.0f) && (g_pplayer->GetInfoMode() <= IF_DYNAMIC_ONLY);
+   return !m_bloomOff && m_renderDevice->m_displayTest != RenderDevice::TestNoBloom && (m_table->m_bloom_strength > 0.0f) && (g_pplayer->GetInfoMode() <= IF_DYNAMIC_ONLY);
 }
 
 void Renderer::BlurBloomBuffer()
@@ -3161,13 +3161,13 @@ void Renderer::RenderFrame()
       if (g_pplayer->m_liveUI->IsEditorViewMode())
          m_renderDevice->Clear(clearType::TARGET | clearType::ZBUFFER, 0x000D0D0D);
       else
-         m_renderDevice->Clear(clearType::TARGET | clearType::ZBUFFER, 0x00000000);
+         m_renderDevice->Clear(clearType::TARGET | clearType::ZBUFFER, m_renderDevice->m_displayTest == RenderDevice::TestBackground ? 0xFFFF00FF : 0x00000000);
       if (g_pplayer->m_liveUI->IsEditorBackdropViewMode())
          DrawBackground(); // Draw the desktop backdrop image behind the backdrop parts being edited
       #ifdef ENABLE_XR
       if (g_pplayer->IsVR())
       {
-         if (std::shared_ptr<MeshBuffer> mask = g_pplayer->m_vrDevice->GetVisibilityMask(); mask)
+         if (std::shared_ptr<MeshBuffer> mask = g_pplayer->m_vrDevice->GetVisibilityMask(); mask && m_renderDevice->m_displayTest != RenderDevice::TestNoMask)
          {
             // Very high depth bias to ensure being rendered before other opaque parts. The sort depth of a draw is depthBias - z
             // (see RenderDevice::DrawMesh), so it must be passed as a depth bias: a z of 200000 sorted the mask after them.
@@ -3246,7 +3246,7 @@ void Renderer::RenderFrame()
    RenderAncillaryWindow(VPXWindowId::VPXWINDOW_ScoreView, g_pplayer->m_scoreViewOutput, renderedRT, g_pplayer->m_ancillaryWndRenderers[VPXWindowId::VPXWINDOW_ScoreView]);
    RenderAncillaryWindow(VPXWindowId::VPXWINDOW_Topper, g_pplayer->m_topperOutput, renderedRT, g_pplayer->m_ancillaryWndRenderers[VPXWindowId::VPXWINDOW_Topper]);
 
-   const bool hasAntialiasPass = m_FXAA != Disabled;
+   const bool hasAntialiasPass = m_FXAA != Disabled && m_renderDevice->m_displayTest != RenderDevice::TestNoAntialias;
    const bool hasSharpenPass = m_sharpen != 0;
    const bool hasUpscalerPass = m_renderWidth < GetBackBufferTexture()->GetWidth();
    // OpenXR directly renders to the XR render target view without any postprocess needs

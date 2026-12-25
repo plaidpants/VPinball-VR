@@ -367,6 +367,17 @@ bool RenderFrame::Execute(const bool log)
          LogBatchStats(sortedPasses);
          m_rd->StartPassProfiling();
       }
+      if (m_rd->m_logDraws.exchange(false))
+         for (const RenderPass* const pass : sortedPasses)
+         {
+            PLOGI << std::format("DRAWLIST pass '{}' on '{}' {}x{}, area {} {} {} {}", pass->m_name, pass->m_rt->m_name, pass->m_rt->GetWidth(), pass->m_rt->GetHeight(), pass->m_areaOfInterest.x, pass->m_areaOfInterest.y, pass->m_areaOfInterest.z, pass->m_areaOfInterest.w);
+            for (const RenderCommand* const cmd : pass->m_commands)
+               if (cmd->IsDrawCommand())
+               {
+                  const std::shared_ptr<MeshBuffer> mesh = cmd->IsDrawMeshCommand() ? cmd->GetMeshBuffer() : nullptr;
+                  PLOGI << std::format("DRAWLIST {} {} {} {:.0f} {}", cmd->IsTransparent() ? 'T' : 'O', Shader::GetTechniqueName(cmd->GetShaderState()->GetTechnique()), cmd->GetIndicesCount() / 3, cmd->GetDepth(), mesh ? mesh->m_name : "quad"s);
+               }
+         }
       const uint64_t submitStart = usec();
       #endif
 

@@ -642,6 +642,8 @@ void RenderDevice::BGFXOpenXRRenderLoop(const bgfx::Init& init)
                }
             }
 
+            ProcessEyeCapture(vrRenderTarget);
+
             // Request BGFX to submit to GPU (calls bgfx::frame())
             BEGIN_SPAN(tagSpan, "BGFX->GPU")
             g_pplayer->m_renderProfiler->EnterProfileSection(FrameProfiler::PROFILE_RENDER_FLIP);
@@ -649,6 +651,7 @@ void RenderDevice::BGFXOpenXRRenderLoop(const bgfx::Init& init)
             m_frameIndex++;
             UpdatePassProfiling();
             ProcessVRScreenshot();
+            ProcessEyeCapture(nullptr);
             const bgfx::Stats* stats = bgfx::getStats();
             const uint64_t bgfxSubmit = (stats->cpuTimeEnd - stats->cpuTimeBegin) * 1000000ull / stats->cpuTimerFreq;
             g_pplayer->m_logicProfiler.OnPresented(usec() - bgfxSubmit);
@@ -662,6 +665,76 @@ void RenderDevice::BGFXOpenXRRenderLoop(const bgfx::Init& init)
    {
       bgfx::destroy(m_vrScreenshotTex);
       m_vrScreenshotTex = BGFX_INVALID_HANDLE;
+   }
+   for (EyeCapture& capture : m_eyeCaptures)
+      if (bgfx::isValid(capture.tex))
+      {
+         bgfx::destroy(capture.tex);
+         capture.tex = BGFX_INVALID_HANDLE;
+      }
+}
+
+void RenderDevice::ProcessEyeCapture(const RenderTarget* vrRenderTarget)
+{
+   if (vrRenderTarget != nullptr)
+   {
+      if (m_eyeCapturePending || m_eyeCaptureRequest == TestNone)
+         return;
+      m_eyeCaptureTest = m_eyeCaptureRequest.exchange(TestNone);
+      const uint16_t width = static_cast<uint16_t>(vrRenderTarget->GetWidth());
+      const uint16_t height = static_cast<uint16_t>(vrRenderTarget->GetHeight());
+      const bool partial = m_outputArea.target == vrRenderTarget;
+      m_eyeCaptureUsedWidth = partial ? static_cast<uint16_t>(m_outputArea.width) : width;
+      m_eyeCaptureUsedHeight = partial ? static_cast<uint16_t>(m_outputArea.height) : height;
+      NextView();
+      for (uint16_t eye = 0; eye < 2; eye++)
+      {
+         EyeCapture& capture = m_eyeCaptures[eye];
+         if (bgfx::isValid(capture.tex) && (m_eyeCaptureWidth != width || m_eyeCaptureHeight != height))
+         {
+            bgfx::destroy(capture.tex);
+            capture.tex = BGFX_INVALID_HANDLE;
+         }
+         if (!bgfx::isValid(capture.tex))
+         {
+            capture.tex = bgfx::createTexture2D(width, height, false, 1, bgfx::TextureFormat::RGBA8, BGFX_TEXTURE_BLIT_DST | BGFX_TEXTURE_READ_BACK);
+            capture.data.resize(static_cast<size_t>(width) * height * 4);
+         }
+         bgfx::TextureRegion src;
+         src.init(vrRenderTarget->GetColorSampler()->GetCoreTexture(false), 0, 0, width, height);
+         src.mip = 0;
+         src.z = eye;
+         src.depth = 1;
+         bgfx::TextureRegion dst;
+         dst.init(capture.tex, 0, 0, width, height);
+         dst.mip = 0;
+         dst.z = 0;
+         dst.depth = 1;
+         bgfx::blit(m_activeViewId, dst, src);
+         m_eyeCaptureReadyFrame = bgfx::read(dst, capture.data.data());
+      }
+      m_eyeCaptureWidth = width;
+      m_eyeCaptureHeight = height;
+      m_eyeCapturePending = true;
+   }
+   else if (m_eyeCapturePending && m_lastPresentFrameIdx >= m_eyeCaptureReadyFrame)
+   {
+      m_eyeCapturePending = false;
+      for (int eye = 0; eye < 2; eye++)
+      {
+         const std::shared_ptr<BaseTexture> image = BaseTexture::Create(m_eyeCaptureUsedWidth, m_eyeCaptureUsedHeight, BaseTexture::SRGBA);
+         if (image == nullptr)
+            continue;
+         for (size_t y = 0; y < m_eyeCaptureUsedHeight; y++)
+            memcpy(static_cast<uint8_t*>(image->data()) + y * m_eyeCaptureUsedWidth * 4, m_eyeCaptures[eye].data.data() + y * m_eyeCaptureWidth * 4, static_cast<size_t>(m_eyeCaptureUsedWidth) * 4);
+         const string preview = image->GetPreview(560);
+         constexpr size_t chunk = 900;
+         const size_t count = (preview.length() + chunk - 1) / chunk;
+         for (size_t i = 0; i < count; i++)
+         {
+            PLOGI << "EYECAPTURE test" << m_eyeCaptureTest << (eye == 0 ? "left " : "right ") << (i + 1) << '/' << count << ' ' << preview.substr(i * chunk, chunk);
+         }
+      }
    }
 }
 

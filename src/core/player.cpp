@@ -2520,6 +2520,42 @@ void Player::FramePacingGameLoop()
 
 extern void PrecompSplineTonemap(const float displayMaxLum, float out[6]);
 
+#if defined(ENABLE_XR) && defined(__ANDROID__)
+// Holding both grips for one second goes through a list of tests, each one disabling a step of the rendering and sending both images to the log.
+// This allows to find what causes a display defect that can only be seen in the headset
+void Player::UpdateDisplayTest()
+{
+   if (m_vrDevice == nullptr)
+      return;
+   RenderDevice *const rd = m_renderer->m_renderDevice;
+   const uint32_t now = msec();
+   if (m_displayTestCaptureTime != 0 && static_cast<int32_t>(now - m_displayTestCaptureTime) >= 0)
+   {
+      m_displayTestCaptureTime = 0;
+      rd->m_logDraws = rd->m_displayTest == RenderDevice::TestNormal;
+      rd->m_eyeCaptureRequest = rd->m_displayTest.load();
+   }
+   if (!m_pininput.IsPressed(m_pininput.GetLeftMagnaActionId()) || !m_pininput.IsPressed(m_pininput.GetRightMagnaActionId()))
+   {
+      m_displayTestHoldStart = 0;
+      m_displayTestHandled = false;
+      return;
+   }
+   if (m_displayTestHoldStart == 0)
+      m_displayTestHoldStart = max(now, 1u);
+   if (m_displayTestHandled || now - m_displayTestHoldStart < 1000)
+      return;
+   m_displayTestHandled = true;
+   const int test = (rd->m_displayTest + 1) % RenderDevice::TestCount;
+   rd->m_displayTest = test;
+   m_displayTestCaptureTime = test == RenderDevice::TestNone ? 0 : max(now + 700, 1u);
+   static const string names[RenderDevice::TestCount] = { "Tests finished, back to normal"s, "Test 1: normal image"s, "Test 2: pink background"s, "Test 3: no lens mask"s, "Test 4: no light through plastics"s, "Test 5: no bloom"s,
+      "Test 6: no antialiasing"s, "Test 7: full shaders"s };
+   m_displayTestNotification = m_liveUI->PushNotification(names[test], 4000, m_displayTestNotification);
+   PLOGI << "Display test: " << names[test];
+}
+#endif
+
 void Player::PrepareFrame()
 {
    // Rendering outputs to m_renderDevice->GetBackBufferTexture(). If MSAA is used, it is resolved as part of the rendering (i.e. this surface is NOT the MSAA render surface but its resolved copy)
@@ -2537,6 +2573,10 @@ void Player::PrepareFrame()
    m_startFrameTick = usec();
 
    m_pluginAPI.BroadcastVPXMsg(m_onPrepareFrameMsgId, nullptr);
+
+   #if defined(ENABLE_XR) && defined(__ANDROID__)
+   UpdateDisplayTest();
+   #endif
 
    // The legacy DMD renderer does not apply the profile dot tint but the flasher color (defined by the table author for its own DMDs),
    // so for the standard VR DMD, use the tint of its profile as the flasher color (the other renderers apply the profile tint to a white flasher)

@@ -378,6 +378,7 @@ bool RenderFrame::Execute(const bool log)
                   PLOGI << std::format("DRAWLIST {} {} {} {:.0f} {}", cmd->IsTransparent() ? 'T' : 'O', Shader::GetTechniqueName(cmd->GetShaderState()->GetTechnique()), cmd->GetIndicesCount() / 3, cmd->GetDepth(), mesh ? mesh->m_name : "quad"s);
                }
          }
+      m_rd->m_batchedLights = m_rd->m_lightBatches = 0;
       const uint64_t submitStart = usec();
       #endif
 
@@ -387,7 +388,7 @@ bool RenderFrame::Execute(const bool log)
       #if defined(ENABLE_BGFX)
       if (logStats)
       {
-         PLOGI << std::format("Batch stats: sending the frame to the graphics library took {:.2f} ms", static_cast<double>(usec() - submitStart) * 1e-3);
+         PLOGI << std::format("Batch stats: sending the frame to the graphics library took {:.2f} ms, {} lights merged in {} draws", static_cast<double>(usec() - submitStart) * 1e-3, m_rd->m_batchedLights, m_rd->m_lightBatches);
       }
       #endif
 

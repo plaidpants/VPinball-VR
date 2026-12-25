@@ -247,8 +247,7 @@ bool RenderPass::Execute(const bool log)
       bgfx::setViewName(m_rt->GetRenderDevice()->m_activeViewId, m_name.append(" [RT=").append(m_rt->m_name).append(1,']').c_str());
       #endif
       #endif
-      for (RenderCommand* cmd : m_commands)
-         cmd->Execute(m_rt->m_nLayers, log);
+      RenderCommand::ExecuteAll(m_commands, m_rt->m_nLayers, log);
    }
    else if (m_singleLayerRendering >= 0)
    {

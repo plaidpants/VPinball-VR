@@ -516,6 +516,23 @@ vec3 FBColorGrade(vec3 color)
    return mix(lut1,lut2, fract(color.z));
 }
 
+#ifdef FXAA
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// Antialiasing
+
+vec4 FXAAWeight(const vec3 color)
+{
+   const float w = 1.0 / (1.0 + exposure * dot(color, vec3(0.25, 0.5, 0.25)));
+   return vec4(color * w, w);
+}
+
+float FXAALuma(const vec3 color)
+{
+   const float l = exposure * dot(color, vec3(0.25, 0.5, 0.25));
+   return l / (1.0 + l);
+}
+#endif
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Main fragment shader
 
@@ -523,7 +540,37 @@ void main()
 {
    // v_texcoord0 is pixel perfect sampling which here means between the pixels resulting from supersampling (for 2x, it's in the middle of the 2 texels)
 
-   vec3 result = texStereoNoLod(tex_fb, v_texcoord0).rgb;
+   #ifdef FXAA
+      // Antialiasing in the same pass (standalone headsets), which avoids to write then read again the whole image. This is the same algorithm as
+      // 'Fast FXAA' (see fs_pp_fxaa.sc), but on the high dynamic range image: samples are weighted by their inverse luminance, like in a tonemapper
+      vec3 result = texStereoNoLod(tex_fb, v_texcoord0).rgb;
+      const float centerDepth = texStereoNoLod(tex_depth, v_texcoord0).x;
+      BRANCH if ((centerDepth != 1.0) && (centerDepth != 0.0)) // background or DMD
+      {
+         const vec2 offs = w_h_height.xy;
+         // Each bilinear sample gives the average of 2x2 texels
+         const float lumaNW = FXAALuma(texStereoNoLod(tex_fb, v_texcoord0 - 0.5*offs).rgb);
+         const float lumaNE = FXAALuma(texStereoNoLod(tex_fb, v_texcoord0 + vec2(0.5*offs.x, -0.5*offs.y)).rgb);
+         const float lumaSW = FXAALuma(texStereoNoLod(tex_fb, v_texcoord0 + vec2(-0.5*offs.x, 0.5*offs.y)).rgb);
+         const float lumaSE = FXAALuma(texStereoNoLod(tex_fb, v_texcoord0 + 0.5*offs).rgb);
+         const float lumaM = FXAALuma(result);
+         const float lumaMin = min(lumaM, min(min(lumaNW, lumaNE), min(lumaSW, lumaSE)));
+         const float lumaMax = max(lumaM, max(max(lumaNW, lumaNE), max(lumaSW, lumaSE)));
+         BRANCH if (lumaMax - lumaMin > max(0.004, lumaMax * 0.06)) // nothing to smooth otherwise, which is the case of most of the image
+         {
+            vec2 dir = 4.0 * vec2((lumaSW + lumaSE) - (lumaNW + lumaNE), (lumaNW + lumaSW) - (lumaNE + lumaSE));
+            const float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + max((lumaNW + lumaNE + lumaSW + lumaSE)*0.125, 0.0078125));
+            dir = clamp(dir*rcpDirMin, vec2_splat(-8.0), vec2_splat(8.0)) * offs;
+            const vec4 a = FXAAWeight(texStereoNoLod(tex_fb, v_texcoord0 - dir*(0.5/3.0)).rgb) + FXAAWeight(texStereoNoLod(tex_fb, v_texcoord0 + dir*(0.5/3.0)).rgb);
+            const vec4 b = a + FXAAWeight(texStereoNoLod(tex_fb, v_texcoord0 - dir*0.5).rgb) + FXAAWeight(texStereoNoLod(tex_fb, v_texcoord0 + dir*0.5).rgb);
+            const vec3 rgbB = b.rgb / b.a;
+            const float lumaB = FXAALuma(rgbB);
+            result = ((lumaB < lumaMin) || (lumaB > lumaMax)) ? a.rgb / a.a : rgbB;
+         }
+      }
+   #else
+      vec3 result = texStereoNoLod(tex_fb, v_texcoord0).rgb;
+   #endif
 
    // moving AO before tonemap does not really change the look
    #ifdef AO

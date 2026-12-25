@@ -231,6 +231,7 @@ private:
    void RenderDynamics();
    void DrawBackground();
    void DrawBulbLightBuffer();
+   ShaderTechnique GetTonemapWithAntialiasTechnique() const; // Technique doing both in a single pass, COUNT if not available
    bool IsBloomEnabled() const;
    std::shared_ptr<BaseTexture> EnvmapPrecalc(const std::shared_ptr<const BaseTexture>& envTex, const unsigned int rad_env_xres, const unsigned int rad_env_yres);
 
@@ -238,7 +239,7 @@ private:
    void UpdateAmbientOcclusion(RenderTarget* renderedRT);
    void UpdateBloom(RenderTarget* renderedRT);
    void SetupTonemapping(RenderTarget* renderedRT, RenderTarget* tonemapRT, bool isFullTonemap);
-   RenderTarget* ApplyTonemapping(RenderTarget* renderedRT, RenderTarget* tonemapRT);
+   RenderTarget* ApplyTonemapping(RenderTarget* renderedRT, RenderTarget* tonemapRT, const ShaderTechnique technique = ShaderTechnique::COUNT);
    RenderTarget* ApplyAdditiveScreenSpaceReflection(RenderTarget* renderedRT);
    RenderTarget* ApplyBallMotionBlur(RenderTarget* beforeTonemapRT, RenderTarget* afterTonemapRT);
    RenderTarget* ApplyPostProcessedAntialiasing(RenderTarget* renderedRT, RenderTarget* outputBackBuffer);

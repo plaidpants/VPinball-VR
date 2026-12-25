@@ -164,6 +164,7 @@ private:
    Texture  *m_surfaceTexture;
 
    std::shared_ptr<MeshBuffer> m_lightmapMeshBuffer;
+   vector<uint16_t> m_lightmapIndices;
    std::shared_ptr<MeshBuffer> m_lightmapMeshEdgeBuffer;
    std::shared_ptr<MeshBuffer> m_bulbSocketMeshBuffer;
    std::shared_ptr<MeshBuffer> m_bulbLightMeshBuffer;

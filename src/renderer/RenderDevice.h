@@ -332,6 +332,8 @@ public:
    std::atomic<int> m_eyeCaptureRequest = TestNone;
    std::atomic<bool> m_logDraws = false; // Request logging the list of draw calls
 
+   unsigned int m_batchedLights = 0, m_lightBatches = 0; // Lights merged in the current frame, and number of draws needed for them (render thread)
+
    std::atomic<bool> m_logPerformanceDetails = false; // Request logging batch statistics and GPU time per pass
    void StartPassProfiling();
    void UpdatePassProfiling();

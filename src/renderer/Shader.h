@@ -243,6 +243,12 @@ enum class ShaderTechnique : unsigned int
       ShaderUniform::tex_color_lut, ShaderUniform::tex_depth),
    SHADER_TECHNIQUE(fb_agxptonemap_AO_no_filter, ShaderUniform::layer, ShaderUniform::w_h_height, ShaderUniform::bloom_dither_colorgrade, ShaderUniform::exposure_wcg, ShaderUniform::tex_fb_unfiltered, ShaderUniform::tex_bloom,
       ShaderUniform::tex_color_lut, ShaderUniform::tex_ao, ShaderUniform::tex_depth),
+   // Tonemapping and antialiasing in a single pass, only available on standalone headsets
+   SHADER_TECHNIQUE(fb_rhtonemap_fxaa, ShaderUniform::layer, ShaderUniform::w_h_height, ShaderUniform::bloom_dither_colorgrade, ShaderUniform::exposure_wcg, ShaderUniform::tex_fb_filtered, ShaderUniform::tex_bloom, ShaderUniform::tex_color_lut, ShaderUniform::tex_depth),
+   SHADER_TECHNIQUE(fb_fmtonemap_fxaa, ShaderUniform::layer, ShaderUniform::w_h_height, ShaderUniform::bloom_dither_colorgrade, ShaderUniform::exposure_wcg, ShaderUniform::tex_fb_filtered, ShaderUniform::tex_bloom, ShaderUniform::tex_color_lut, ShaderUniform::tex_depth),
+   SHADER_TECHNIQUE(fb_nttonemap_fxaa, ShaderUniform::layer, ShaderUniform::w_h_height, ShaderUniform::bloom_dither_colorgrade, ShaderUniform::exposure_wcg, ShaderUniform::tex_fb_filtered, ShaderUniform::tex_bloom, ShaderUniform::tex_color_lut, ShaderUniform::tex_depth),
+   SHADER_TECHNIQUE(fb_agxtonemap_fxaa, ShaderUniform::layer, ShaderUniform::w_h_height, ShaderUniform::bloom_dither_colorgrade, ShaderUniform::exposure_wcg, ShaderUniform::tex_fb_filtered, ShaderUniform::tex_bloom, ShaderUniform::tex_color_lut, ShaderUniform::tex_depth),
+   SHADER_TECHNIQUE(fb_agxptonemap_fxaa, ShaderUniform::layer, ShaderUniform::w_h_height, ShaderUniform::bloom_dither_colorgrade, ShaderUniform::exposure_wcg, ShaderUniform::tex_fb_filtered, ShaderUniform::tex_bloom, ShaderUniform::tex_color_lut, ShaderUniform::tex_depth),
    SHADER_TECHNIQUE(
       fb_agxgtonemap, ShaderUniform::layer, ShaderUniform::w_h_height, ShaderUniform::bloom_dither_colorgrade, ShaderUniform::exposure_wcg, ShaderUniform::tex_fb_filtered, ShaderUniform::tex_bloom, ShaderUniform::tex_color_lut, ShaderUniform::tex_depth),
    SHADER_TECHNIQUE(fb_agxgtonemap_AO, ShaderUniform::layer, ShaderUniform::w_h_height, ShaderUniform::bloom_dither_colorgrade, ShaderUniform::exposure_wcg, ShaderUniform::tex_fb_filtered, ShaderUniform::tex_bloom, ShaderUniform::tex_color_lut,
@@ -595,6 +601,9 @@ private:
    bgfx::ProgramHandle m_clipPlaneTechniques[static_cast<unsigned int>(ShaderTechnique::COUNT)];
    bgfx::ProgramHandle m_fastTechniques[static_cast<unsigned int>(ShaderTechnique::COUNT)][2]; // Optional variants for mobile GPUs, without/with clipping plane
    void LoadFastPrograms(const bgfx::EmbeddedShader* embeddedShaders);
+   void LoadGroupedPrograms(const bgfx::EmbeddedShader* embeddedShaders);
+   bgfx::ProgramHandle m_lightBatchProgram = BGFX_INVALID_HANDLE; // Draws several bulb lights at once (standalone headsets only)
+   bgfx::UniformHandle m_lightBatchUniform = BGFX_INVALID_HANDLE;
    bgfx::UniformHandle m_uniformHandles[static_cast<unsigned int>(ShaderTechnique::COUNT)];
 
    void loadProgram(const bgfx::EmbeddedShader* embeddedShaders, ShaderTechnique tech, const char* vsName, const char* fsName, const bool isClipVariant = false);
@@ -602,6 +611,9 @@ private:
 public:
    static std::atomic<bool> m_useFastPrograms; // Live switch between the default and the fast variants (when available)
    bgfx::ProgramHandle GetCore() const;
+   static constexpr unsigned int MaxLightBatch = 32; // See fs_light_batch.sc
+   bgfx::ProgramHandle GetLightBatchProgram() const { return m_lightBatchProgram; }
+   bgfx::UniformHandle GetLightBatchUniform() const { return m_lightBatchUniform; }
    bgfx::UniformHandle GetUniformHandle(ShaderUniform uniformName) const {return m_uniformHandles[static_cast<unsigned int>(uniformName)]; }
    bgfx::ProgramHandle GetProgramHandle(ShaderTechnique techniqueName) const {return m_techniques[static_cast<unsigned int>(techniqueName)]; }
 

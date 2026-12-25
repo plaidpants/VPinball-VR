@@ -331,6 +331,119 @@ void RenderCommand::Execute(const int nInstances, const bool log)
 
 ///////////////////////////////////////////////////////////////////////////////
 //
+//  Merging of bulb lights
+//
+//  Tables may have more than a hundred lights, each one being a small additive polygon drawn twice (in the scene and in the transmitted light
+//  buffer). Drawing them in groups, in the same order, gives the same image with far less draw calls.
+
+void RenderCommand::ExecuteAll(const vector<RenderCommand*>& commands, const int nInstances, const bool log)
+{
+   #if defined(ENABLE_BGFX)
+   if (Shader::m_useFastPrograms && !log && nInstances == 2)
+   {
+      vector<LightBatchItem> lights;
+      for (size_t i = 0; i < commands.size();)
+      {
+         lights.clear();
+         size_t nVertices = 0, nIndices = 0, end = i;
+         while (end < commands.size() && lights.size() < Shader::MaxLightBatch && (end == i || commands[end]->CanBatchLightWith(commands[i])))
+         {
+            std::shared_ptr<const MeshBuffer::Geometry> geometry = commands[end]->GetLightBatchGeometry();
+            if (geometry == nullptr || nVertices + geometry->positions.size() > 65535)
+               break;
+            nVertices += geometry->positions.size();
+            nIndices += geometry->indices.size();
+            lights.push_back({ commands[end], std::move(geometry) });
+            end++;
+         }
+         if (lights.size() >= 2 && ExecuteLightBatch(lights, nVertices, nIndices, nInstances))
+            i = end;
+         else
+            commands[i++]->Execute(nInstances, log);
+      }
+      return;
+   }
+   #endif
+   for (RenderCommand* cmd : commands)
+      cmd->Execute(nInstances, log);
+}
+
+#if defined(ENABLE_BGFX)
+std::shared_ptr<const MeshBuffer::Geometry> RenderCommand::GetLightBatchGeometry() const
+{
+   if (m_command != RC_DRAW_MESH || m_primitiveType != RenderDevice::TRIANGLELIST || m_startIndex != 0 || m_shaderState->GetTechnique() != ShaderTechnique::bulb_light
+      || m_renderState.GetRenderState(RenderState::CLIPPLANEENABLE) == RenderState::RS_TRUE || !bgfx::isValid(m_shader->GetLightBatchProgram()))
+      return nullptr;
+   std::shared_ptr<const MeshBuffer::Geometry> geometry = m_mb->GetGeometry();
+   return geometry != nullptr && geometry->indices.size() == m_indicesCount ? geometry : nullptr;
+}
+
+bool RenderCommand::CanBatchLightWith(const RenderCommand* other) const
+{
+   if (m_command != RC_DRAW_MESH || m_shader != other->m_shader || m_shaderState->GetTechnique() != other->m_shaderState->GetTechnique() || m_renderState.m_state != other->m_renderState.m_state
+      || m_renderState.m_depthBias != other->m_renderState.m_depthBias)
+      return false;
+   for (const ShaderUniform uniform : { ShaderUniform::matRotViewProj, ShaderUniform::cameraPosWorld })
+      if (memcmp(m_shaderState->GetUniformStatePtr(uniform), other->m_shaderState->GetUniformStatePtr(uniform), ShaderUniformDef::coreUniforms[static_cast<unsigned int>(uniform)].stateSize) != 0)
+         return false;
+   return true;
+}
+
+bool RenderCommand::ExecuteLightBatch(const vector<LightBatchItem>& lights, const size_t nVertices, const size_t nIndices, const int nInstances)
+{
+   RenderCommand* const first = lights[0].command;
+   RenderDevice* const rd = first->m_rd;
+   const uint32_t vertexCount = static_cast<uint32_t>(nVertices), indexCount = static_cast<uint32_t>(nIndices);
+   if (bgfx::getAvailTransientVertexBuffer(vertexCount, *rd->m_pVertexNormalTexelDeclaration) < vertexCount || bgfx::getAvailTransientIndexBuffer(indexCount) < indexCount)
+      return false;
+   bgfx::TransientVertexBuffer tvb;
+   bgfx::TransientIndexBuffer tib;
+   bgfx::allocTransientVertexBuffer(&tvb, vertexCount, *rd->m_pVertexNormalTexelDeclaration);
+   bgfx::allocTransientIndexBuffer(&tib, indexCount);
+
+   vec4 settings[Shader::MaxLightBatch * 4];
+   float* vertex = reinterpret_cast<float*>(tvb.data); // Position, normal, texture coordinates
+   uint16_t* index = reinterpret_cast<uint16_t*>(tib.data);
+   unsigned int offset = 0;
+   for (size_t i = 0; i < lights.size(); i++)
+   {
+      ShaderState* const state = lights[i].command->m_shaderState;
+      memcpy(&settings[i * 4 + 0], state->GetUniformStatePtr(ShaderUniform::lightCenter_maxRange), sizeof(vec4));
+      memcpy(&settings[i * 4 + 1], state->GetUniformStatePtr(ShaderUniform::lightColor_intensity), sizeof(vec4));
+      memcpy(&settings[i * 4 + 2], state->GetUniformStatePtr(ShaderUniform::lightColor2_falloff_power), sizeof(vec4));
+      settings[i * 4 + 3] = vec4(*reinterpret_cast<const float*>(state->GetUniformStatePtr(ShaderUniform::blend_modulate_vs_add)), 0.f, 0.f, 0.f);
+      for (const Vertex3Ds& position : lights[i].geometry->positions)
+      {
+         const float data[8] = { position.x, position.y, position.z, static_cast<float>(i), 0.f, 0.f, 0.f, 0.f };
+         memcpy(vertex, data, sizeof(data));
+         vertex += 8;
+      }
+      for (const uint16_t id : lights[i].geometry->indices)
+         *index++ = static_cast<uint16_t>(offset + id);
+      offset += static_cast<unsigned int>(lights[i].geometry->positions.size());
+   }
+
+   first->m_renderState.Apply(rd);
+   first->m_shader->m_state->CopyTo(false, first->m_shaderState);
+   first->m_shader->Begin(); // Sets the matrices (the settings of the first light are also set, but not used)
+   rd->m_curDrawCalls++;
+   rd->m_curDrawnTriangles += indexCount / 3;
+   rd->m_batchedLights += static_cast<unsigned int>(lights.size());
+   rd->m_lightBatches++;
+   bgfx::setUniform(first->m_shader->GetLightBatchUniform(), settings, static_cast<uint16_t>(lights.size() * 4));
+   bgfx::setVertexBuffer(0, &tvb);
+   bgfx::setIndexBuffer(&tib);
+   bgfx::setInstanceCount(nInstances);
+   bgfx::setState(rd->m_bgfxState);
+   bgfx::submit(rd->m_activeViewId, first->m_shader->GetLightBatchProgram());
+   first->m_shader->End();
+   return true;
+}
+#endif
+
+
+///////////////////////////////////////////////////////////////////////////////
+//
 //  Default build from live render device state
 //
 //  Setup a render command from the live state. The aim would be to not use

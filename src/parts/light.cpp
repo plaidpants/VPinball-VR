@@ -300,6 +300,18 @@ void Light::RenderSetup(Renderer *renderer)
       }
       bulbLightVBuffer->Unlock();
 
+      #if defined(ENABLE_BGFX)
+      if (g_isMobile)
+      {
+         auto geometry = std::make_shared<MeshBuffer::Geometry>();
+         geometry->positions.reserve(bulbLightNumVertices);
+         for (unsigned int i = 0; i < bulbLightNumVertices; i++)
+            geometry->positions.emplace_back(bulbLight[i].x * m_d.m_meshRadius + m_d.m_vCenter.x, bulbLight[i].y * m_d.m_meshRadius + m_d.m_vCenter.y, bulbLight[i].z * m_d.m_meshRadius + bulb_z);
+         geometry->indices.assign(bulbLightIndices, bulbLightIndices + bulbLightNumFaces);
+         m_bulbLightMeshBuffer->SetGeometry(geometry);
+      }
+      #endif
+
       std::shared_ptr<IndexBuffer> bulbSocketIndexBuffer = std::make_shared<IndexBuffer>(m_renderer->m_renderDevice, bulbSocketNumFaces, bulbSocketIndices);
       std::shared_ptr<VertexBuffer> bulbSocketVBuffer = std::make_shared<VertexBuffer>(m_renderer->m_renderDevice, bulbSocketNumVertices);
       m_bulbSocketMeshBuffer = std::make_shared<MeshBuffer>(GetName() + ".Socket"s, bulbSocketVBuffer, bulbSocketIndexBuffer, true);
@@ -356,6 +368,7 @@ void Light::RenderSetup(Renderer *renderer)
    customMoverIBuffer->Lock(bufi);
    memcpy(bufi, vtri.data(), vtri.size()*sizeof(WORD));
    customMoverIBuffer->Unlock();
+   m_lightmapIndices.assign(vtri.begin(), vtri.end());
    m_lightmapMeshBuffer = std::make_shared<MeshBuffer>(GetName() + ".Lightmap"s, customMoverVBuffer, customMoverIBuffer, true);
    m_lightmapMeshBufferDirty = true;
 }
@@ -432,6 +445,18 @@ void Light::UpdateMeshBuffer()
          buf[t].nz = 1.0f;
       }
       m_lightmapMeshBuffer->m_vb->Unlock();
+
+      #if defined(ENABLE_BGFX)
+      if (g_isMobile && m_d.m_BulbLight && !m_desktopBackdrop)
+      {
+         auto geometry = std::make_shared<MeshBuffer::Geometry>();
+         geometry->positions.reserve(m_vvertex.size());
+         for (const RenderVertex &v : m_vvertex)
+            geometry->positions.emplace_back(v.x, v.y, height + 0.1f);
+         geometry->indices = m_lightmapIndices;
+         m_lightmapMeshBuffer->SetGeometry(geometry);
+      }
+      #endif
    }
 }
 

@@ -7,6 +7,7 @@
 #include "IndexBuffer.h"
 #include "RenderState.h"
 #include "Shader.h"
+#include "MeshBuffer.h"
 
 
 class RenderCommand final
@@ -32,6 +33,9 @@ public:
 
    void Execute(const int nInstances, const bool log);
 
+   // Draws a list of commands, merging the consecutive bulb lights when this is supported
+   static void ExecuteAll(const vector<RenderCommand*>& commands, const int nInstances, const bool log);
+
    // Build from render device live state
    void SetClear(DWORD clearFlags, DWORD clearARGB);
    void SetCopy(RenderTarget* from, RenderTarget* to, bool color, bool depth,
@@ -46,6 +50,17 @@ public:
    RenderPass* m_dependency;
 
 private:
+   #if defined(ENABLE_BGFX)
+   struct LightBatchItem
+   {
+      RenderCommand* command;
+      std::shared_ptr<const MeshBuffer::Geometry> geometry;
+   };
+   std::shared_ptr<const MeshBuffer::Geometry> GetLightBatchGeometry() const; // null if this can not be merged with other lights
+   bool CanBatchLightWith(const RenderCommand* other) const;
+   static bool ExecuteLightBatch(const vector<LightBatchItem>& lights, const size_t nVertices, const size_t nIndices, const int nInstances);
+   #endif
+
    enum Command
    {
       RC_CLEAR,

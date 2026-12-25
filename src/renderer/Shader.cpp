@@ -237,6 +237,12 @@ Shader::TechniqueDef Shader::shaderTechniqueNames[static_cast<unsigned int>(Shad
       ShaderUniform::tex_color_lut, ShaderUniform::tex_depth),
    SHADER_TECHNIQUE(fb_agxptonemap_AO_no_filter, ShaderUniform::layer, ShaderUniform::w_h_height, ShaderUniform::bloom_dither_colorgrade, ShaderUniform::exposure_wcg, ShaderUniform::tex_fb_unfiltered, ShaderUniform::tex_bloom,
       ShaderUniform::tex_color_lut, ShaderUniform::tex_ao, ShaderUniform::tex_depth),
+   // Tonemapping and antialiasing in a single pass, only available on standalone headsets
+   SHADER_TECHNIQUE(fb_rhtonemap_fxaa, ShaderUniform::layer, ShaderUniform::w_h_height, ShaderUniform::bloom_dither_colorgrade, ShaderUniform::exposure_wcg, ShaderUniform::tex_fb_filtered, ShaderUniform::tex_bloom, ShaderUniform::tex_color_lut, ShaderUniform::tex_depth),
+   SHADER_TECHNIQUE(fb_fmtonemap_fxaa, ShaderUniform::layer, ShaderUniform::w_h_height, ShaderUniform::bloom_dither_colorgrade, ShaderUniform::exposure_wcg, ShaderUniform::tex_fb_filtered, ShaderUniform::tex_bloom, ShaderUniform::tex_color_lut, ShaderUniform::tex_depth),
+   SHADER_TECHNIQUE(fb_nttonemap_fxaa, ShaderUniform::layer, ShaderUniform::w_h_height, ShaderUniform::bloom_dither_colorgrade, ShaderUniform::exposure_wcg, ShaderUniform::tex_fb_filtered, ShaderUniform::tex_bloom, ShaderUniform::tex_color_lut, ShaderUniform::tex_depth),
+   SHADER_TECHNIQUE(fb_agxtonemap_fxaa, ShaderUniform::layer, ShaderUniform::w_h_height, ShaderUniform::bloom_dither_colorgrade, ShaderUniform::exposure_wcg, ShaderUniform::tex_fb_filtered, ShaderUniform::tex_bloom, ShaderUniform::tex_color_lut, ShaderUniform::tex_depth),
+   SHADER_TECHNIQUE(fb_agxptonemap_fxaa, ShaderUniform::layer, ShaderUniform::w_h_height, ShaderUniform::bloom_dither_colorgrade, ShaderUniform::exposure_wcg, ShaderUniform::tex_fb_filtered, ShaderUniform::tex_bloom, ShaderUniform::tex_color_lut, ShaderUniform::tex_depth),
    SHADER_TECHNIQUE(
       fb_agxgtonemap, ShaderUniform::layer, ShaderUniform::w_h_height, ShaderUniform::bloom_dither_colorgrade, ShaderUniform::exposure_wcg, ShaderUniform::tex_fb_filtered, ShaderUniform::tex_bloom, ShaderUniform::tex_color_lut, ShaderUniform::tex_depth),
    SHADER_TECHNIQUE(fb_agxgtonemap_AO, ShaderUniform::layer, ShaderUniform::w_h_height, ShaderUniform::bloom_dither_colorgrade, ShaderUniform::exposure_wcg, ShaderUniform::tex_fb_filtered, ShaderUniform::tex_bloom, ShaderUniform::tex_color_lut,
@@ -673,6 +679,10 @@ Shader::~Shader()
             program = BGFX_INVALID_HANDLE;
          }
       }
+      if (bgfx::isValid(m_lightBatchProgram))
+         bgfx::destroy(m_lightBatchProgram);
+      if (bgfx::isValid(m_lightBatchUniform))
+         bgfx::destroy(m_lightBatchUniform);
       for (int i = 0; i < static_cast<unsigned int>(ShaderUniform::COUNT); i++)
       {
          if (bgfx::isValid(m_uniformHandles[i]))
@@ -1521,6 +1531,7 @@ void Shader::loadProgram(const bgfx::EmbeddedShader* embeddedShaders, ShaderTech
 #include "shaders/bgfx_stereo.h"
 #ifdef __ANDROID__
 #include "shaders/bgfx_basic_fast.h"
+#include "shaders/bgfx_fast_passes.h"
 #endif
 
 // Fast variants are only built for Vulkan & stereo (standalone headsets). They use the same uniforms and give the same result as the default ones.
@@ -1548,6 +1559,47 @@ void Shader::LoadFastPrograms(const bgfx::EmbeddedShader* embeddedShaders)
    LOAD_FAST(light_with_texture, vs_classic_light_tex, fs_classic_light_tex)
    LOAD_FAST(light_without_texture, vs_classic_light_notex, fs_classic_light_notex)
    #undef LOAD_FAST
+#endif
+}
+
+// Shaders which group several draws or passes, only built for Vulkan & stereo (standalone headsets)
+void Shader::LoadGroupedPrograms(const bgfx::EmbeddedShader* embeddedShaders)
+{
+#ifdef __ANDROID__
+   if (!m_isStereo || bgfx::getRendererType() != bgfx::RendererType::Vulkan)
+      return;
+   if (m_shaderId == LIGHT_SHADER)
+   {
+      const bgfx::ShaderHandle vsh = bgfx::createShader(bgfx::makeRef(vs_light_batch_st_spv, sizeof(vs_light_batch_st_spv)));
+      const bgfx::ShaderHandle fsh = bgfx::createShader(bgfx::makeRef(fs_light_batch_st_spv, sizeof(fs_light_batch_st_spv)));
+      if (bgfx::isValid(vsh) && bgfx::isValid(fsh))
+         m_lightBatchProgram = bgfx::createProgram(vsh, fsh, true);
+      m_lightBatchUniform = bgfx::createUniform("lightBatch", bgfx::UniformType::Vec4, MaxLightBatch * 4);
+      if (!bgfx::isValid(m_lightBatchProgram))
+      {
+         PLOGE << "Failed to setup the shader for light batches"; // Not fatal: lights are drawn one by one
+      }
+   }
+   else if (m_shaderId == POSTPROCESS_SHADER)
+   {
+      const auto load = [&](const ShaderTechnique technique, const ShaderTechnique reference, const uint8_t* fsData, const uint32_t fsSize)
+      {
+         const bgfx::ShaderHandle vsh = bgfx::createEmbeddedShader(embeddedShaders, bgfx::RendererType::Vulkan, "vs_postprocess_st");
+         const bgfx::ShaderHandle fsh = bgfx::createShader(bgfx::makeRef(fsData, fsSize));
+         if (bgfx::isValid(vsh) && bgfx::isValid(fsh))
+            m_techniques[static_cast<unsigned int>(technique)] = bgfx::createProgram(vsh, fsh, true);
+         if (!bgfx::isValid(m_techniques[static_cast<unsigned int>(technique)]))
+         {
+            PLOGE << "Failed to setup shader for technique " << GetTechniqueName(technique); // Not fatal: separate passes are used
+         }
+         m_uniforms[static_cast<unsigned int>(technique)] = m_uniforms[static_cast<unsigned int>(reference)]; // Already sorted with samplers first
+      };
+      load(ShaderTechnique::fb_rhtonemap_fxaa, ShaderTechnique::fb_rhtonemap, fs_pp_tonemap_reinhard_fxaa_st_spv, sizeof(fs_pp_tonemap_reinhard_fxaa_st_spv));
+      load(ShaderTechnique::fb_fmtonemap_fxaa, ShaderTechnique::fb_fmtonemap, fs_pp_tonemap_filmic_fxaa_st_spv, sizeof(fs_pp_tonemap_filmic_fxaa_st_spv));
+      load(ShaderTechnique::fb_nttonemap_fxaa, ShaderTechnique::fb_nttonemap, fs_pp_tonemap_neutral_fxaa_st_spv, sizeof(fs_pp_tonemap_neutral_fxaa_st_spv));
+      load(ShaderTechnique::fb_agxtonemap_fxaa, ShaderTechnique::fb_agxtonemap, fs_pp_tonemap_agx_fxaa_st_spv, sizeof(fs_pp_tonemap_agx_fxaa_st_spv));
+      load(ShaderTechnique::fb_agxptonemap_fxaa, ShaderTechnique::fb_agxptonemap, fs_pp_tonemap_agx_punchy_fxaa_st_spv, sizeof(fs_pp_tonemap_agx_punchy_fxaa_st_spv));
+   }
 #endif
 }
 
@@ -1784,6 +1836,7 @@ void Shader::Load()
       // Variants with a clipping plane
       loadProgram(embeddedShaders, ShaderTechnique::bulb_light, STEREO(vs_light_clip), "fs_light_noshadow_clip", true);
       loadProgram(embeddedShaders, ShaderTechnique::bulb_light_with_ball_shadows, STEREO(vs_light_clip), "fs_light_ballshadow_clip", true);
+      LoadGroupedPrograms(embeddedShaders);
       break;
    case STEREO_SHADER:
       loadProgram(embeddedShaders, ShaderTechnique::stereo_SBS, "vs_postprocess", "fs_pp_stereo_sbs");
@@ -1876,6 +1929,7 @@ void Shader::Load()
       loadProgram(embeddedShaders, ShaderTechnique::fb_blur_vert27x27, STEREO(vs_postprocess), STEREO(fs_blur_27_v));
       loadProgram(embeddedShaders, ShaderTechnique::fb_blur_horiz39x39, STEREO(vs_postprocess), STEREO(fs_blur_39_h));
       loadProgram(embeddedShaders, ShaderTechnique::fb_blur_vert39x39, STEREO(vs_postprocess), STEREO(fs_blur_39_v));
+      LoadGroupedPrograms(embeddedShaders);
       break;
    }
    #undef STEREO

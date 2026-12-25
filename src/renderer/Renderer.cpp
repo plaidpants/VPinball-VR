@@ -2636,9 +2636,31 @@ void Renderer::SetupTonemapping(RenderTarget* renderedRT, RenderTarget* tonemapR
    m_renderDevice->m_FBShader->SetTechnique(tonemapTechnique);
 }
 
-RenderTarget* Renderer::ApplyTonemapping(RenderTarget* renderedRT, RenderTarget* tonemapRT)
+ShaderTechnique Renderer::GetTonemapWithAntialiasTechnique() const
+{
+   #if defined(ENABLE_BGFX)
+   if (!Shader::m_useFastPrograms || m_stereo3D != STEREO_VR || m_FXAA != Fast_FXAA || GetAOMode() == 2 || g_pplayer->GetInfoMode() > IF_DYNAMIC_ONLY || m_screenOffset.x != 0.f || m_screenOffset.y != 0.f)
+      return ShaderTechnique::COUNT;
+   // The output must have the size of the rendered image, which is not the case while the menu is opened (see RenderFrame)
+   if (m_renderWidth != GetBackBufferTexture()->GetWidth() && g_pplayer->m_liveUI->m_inGameUI.IsVisible())
+      return ShaderTechnique::COUNT;
+   const ShaderTechnique technique = m_toneMapper == TM_REINHARD ? ShaderTechnique::fb_rhtonemap_fxaa
+      : m_toneMapper == TM_FILMIC                                ? ShaderTechnique::fb_fmtonemap_fxaa
+      : m_toneMapper == TM_NEUTRAL                               ? ShaderTechnique::fb_nttonemap_fxaa
+      : m_toneMapper == TM_AGX                                   ? ShaderTechnique::fb_agxtonemap_fxaa
+      : m_toneMapper == TM_AGX_PUNCHY                            ? ShaderTechnique::fb_agxptonemap_fxaa
+                                                                 : ShaderTechnique::COUNT;
+   if (technique != ShaderTechnique::COUNT && bgfx::isValid(m_renderDevice->m_FBShader->GetProgramHandle(technique)))
+      return technique;
+   #endif
+   return ShaderTechnique::COUNT;
+}
+
+RenderTarget* Renderer::ApplyTonemapping(RenderTarget* renderedRT, RenderTarget* tonemapRT, const ShaderTechnique technique)
 {
    SetupTonemapping(renderedRT, tonemapRT, true);
+   if (technique != ShaderTechnique::COUNT)
+      m_renderDevice->m_FBShader->SetTechnique(technique);
    const Vertex3D_TexelOnly shiftedVerts[4] =
    {
       {  1.0f + m_screenOffset.x,  1.0f + m_screenOffset.y, 0.0f, 1.0f, 0.0f },
@@ -3282,7 +3304,8 @@ void Renderer::RenderFrame()
    RenderAncillaryWindow(VPXWindowId::VPXWINDOW_ScoreView, g_pplayer->m_scoreViewOutput, renderedRT, g_pplayer->m_ancillaryWndRenderers[VPXWindowId::VPXWINDOW_ScoreView]);
    RenderAncillaryWindow(VPXWindowId::VPXWINDOW_Topper, g_pplayer->m_topperOutput, renderedRT, g_pplayer->m_ancillaryWndRenderers[VPXWindowId::VPXWINDOW_Topper]);
 
-   const bool hasAntialiasPass = m_FXAA != Disabled;
+   const ShaderTechnique tonemapWithAntialias = GetTonemapWithAntialiasTechnique();
+   const bool hasAntialiasPass = m_FXAA != Disabled && tonemapWithAntialias == ShaderTechnique::COUNT;
    const bool hasSharpenPass = m_sharpen != 0;
    const bool hasUpscalerPass = m_renderWidth < GetBackBufferTexture()->GetWidth();
    // OpenXR directly renders to the XR render target view without any postprocess needs
@@ -3311,13 +3334,14 @@ void Renderer::RenderFrame()
 
    // Perform color grade LUT / dither / tonemapping, also applying bloom and AO
    RenderTarget* const tonemapRT
-      = ApplyTonemapping(renderedRT, (hasAntialiasPass || hasSharpenPass || hasStereoPass || hasUpscalerPass) ? GetPostProcessRenderTarget1() : m_renderDevice->GetOutputBackBuffer());
+      = ApplyTonemapping(renderedRT, (hasAntialiasPass || hasSharpenPass || hasStereoPass || hasUpscalerPass) ? GetPostProcessRenderTarget1() : m_renderDevice->GetOutputBackBuffer(), tonemapWithAntialias);
 
    // Raytraced ball motion blur (BGFX only)
    renderedRT = ApplyBallMotionBlur(renderedRT, tonemapRT);
 
    // Perform post processed anti aliasing
-   renderedRT = ApplyPostProcessedAntialiasing(renderedRT, (hasSharpenPass || hasStereoPass || hasUpscalerPass || hasEnlargePass) ? nullptr : m_renderDevice->GetOutputBackBuffer());
+   if (tonemapWithAntialias == ShaderTechnique::COUNT)
+      renderedRT = ApplyPostProcessedAntialiasing(renderedRT, (hasSharpenPass || hasStereoPass || hasUpscalerPass || hasEnlargePass) ? nullptr : m_renderDevice->GetOutputBackBuffer());
 
    // Performs sharpening
    renderedRT = ApplySharpening(renderedRT, (hasStereoPass || hasUpscalerPass || hasEnlargePass) ? nullptr : m_renderDevice->GetOutputBackBuffer());

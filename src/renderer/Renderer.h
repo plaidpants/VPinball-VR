@@ -178,6 +178,7 @@ public:
    // Post processing
    void SetScreenOffset(const float x, const float y); // set render offset in screen coordinates, e.g., for the nudge shake
    bool m_bloomOff = false;
+   float m_bloomScale = 1.f; // User setting, applied to the strength defined by the table
    bool m_motionBlurOff = false;
    int m_FXAA; // =FXAASettings
    int m_sharpen; // 0=off, 1=CAS, 2=bilateral CAS

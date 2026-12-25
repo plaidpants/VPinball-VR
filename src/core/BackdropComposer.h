@@ -29,6 +29,7 @@ struct Layout
    int leftX = 0, leftW = 0; // Left part, or the full picture if there is a single part
    int rightX = 0, rightW = 0; // Right part, without right part if rightW is 0
    int top = 0, bottom = 0; // Rows with the art: backdrops may show it on a wall, with a floor under it
+   bool isRoom = false; // The backdrop is a room with a floor, which has been removed
    bool overlap = false; // The right part shows the same art as the left one, otherwise it is simply set next to it
    // Position of the right part relatively to the left one: x = (x - rightX) * scaleX + shiftX, y = y + shiftY
    float shiftX = 0.f, shiftY = 0.f, scaleX = 1.f;
@@ -336,44 +337,68 @@ inline Layout AnalyzeArt(const Image& img, int backdropHeight);
 
 inline Layout Analyze(const Image& img)
 {
-   const int floor = FindFloor(img);
-   if (floor >= img.height)
+   // Look for a room on a reduced image: the grain of the wood and of the walls would hide the overall look
+   const int k = std::max(1, (img.width + 479) / 480);
+   const int rw = img.width / k, rh = img.height / k;
+   std::vector<uint8_t> pixels(static_cast<size_t>(rw) * rh * img.bpp);
+   for (int y = 0; y < rh; y++)
+      for (int x = 0; x < rw; x++)
+         for (int c = 0; c < img.bpp; c++)
+         {
+            int sum = 0;
+            for (int j = 0; j < k; j++)
+               for (int i = 0; i < k; i++)
+                  sum += img.At(x * k + i, y * k + j)[c];
+            pixels[(static_cast<size_t>(y) * rw + x) * img.bpp + c] = static_cast<uint8_t>(sum / (k * k));
+         }
+   const Image reduced { pixels.data(), rw, rh, img.bpp };
+   int floor = FindFloor(reduced);
+   if (floor >= reduced.height)
       return AnalyzeArt(img, img.height);
-   const Image wall { img.data, img.width, floor, img.bpp };
+   floor -= 2 + floor / 50; // Without the edge of the floor
+   const Image reducedWall { reduced.data, reduced.width, floor, reduced.bpp };
    Layout layout;
-   if (const Rect picture = FindPictureOnWall(wall); picture.x1 > picture.x0)
+   if (const Rect picture = FindPictureOnWall(reducedWall); picture.x1 > picture.x0)
    {
-      layout.width = img.width;
-      layout.leftX = static_cast<int>(picture.x0);
-      layout.leftW = static_cast<int>(picture.x1 - picture.x0);
-      layout.top = static_cast<int>(picture.y0);
-      layout.bottom = static_cast<int>(picture.y1);
-      layout.contentW = picture.x1 - picture.x0;
-      layout.contentH = picture.y1 - picture.y0;
+      layout.leftX = static_cast<int>(picture.x0) * k;
+      layout.leftW = static_cast<int>(picture.x1 - picture.x0) * k;
+      layout.top = static_cast<int>(picture.y0) * k;
+      layout.bottom = static_cast<int>(picture.y1) * k;
+      layout.contentW = static_cast<float>(layout.leftW);
+      layout.contentH = static_cast<float>(layout.bottom - layout.top);
       layout.aspect = layout.contentW / layout.contentH;
    }
    else
    {
+      const Image wall { img.data, img.width, floor * k, img.bpp };
       layout = AnalyzeArt(wall, img.height);
-      // A wall is usually a lot wider than high: keep some of the floor to not have to squeeze it on the glass
-      constexpr float maxAspect = 1.5f;
-      if (layout.aspect > maxAspect)
+      if (!layout.overlap || layout.score < 0.8f)
       {
-         const int rows = layout.bottom - layout.top;
-         const int bottom = std::min(img.height, layout.top + static_cast<int>(static_cast<float>(rows) * layout.aspect / maxAspect));
-         if (bottom > layout.bottom)
+         // Not the backglass standing on a floor, but the decor of a room: its overall look is what matters here too
+         layout = AnalyzeArt(reducedWall, reduced.height);
+         const float scale = static_cast<float>(k);
+         layout.leftX *= k;
+         layout.leftW *= k;
+         layout.rightX *= k;
+         layout.rightW *= k;
+         layout.top *= k;
+         layout.bottom *= k;
+         layout.shiftX *= scale;
+         layout.shiftY *= scale;
+         layout.originX *= scale;
+         layout.contentW *= scale;
+         layout.contentH *= scale;
+         for (std::vector<int>* const border : { &layout.emptyStart, &layout.emptyEnd })
          {
-            layout.aspect *= static_cast<float>(rows) / static_cast<float>(bottom - layout.top);
-            layout.bottom = bottom;
-            layout.contentH = static_cast<float>(bottom - layout.top);
-            if (!layout.emptyStart.empty())
-            {
-               layout.emptyStart.resize(bottom - layout.top, layout.leftX + layout.leftW);
-               layout.emptyEnd.resize(bottom - layout.top, layout.rightX);
-            }
+            std::vector<int> rows(border->size() * k);
+            for (size_t i = 0; i < rows.size(); i++)
+               rows[i] = (*border)[i / k] * k;
+            *border = std::move(rows);
          }
       }
    }
+   layout.isRoom = true;
+   layout.width = img.width;
    layout.height = img.height;
    return layout;
 }

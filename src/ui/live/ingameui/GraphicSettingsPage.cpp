@@ -494,6 +494,11 @@ void GraphicSettingsPage::BuildPage()
       [this](bool v) { m_player->m_renderer->m_bloomOff = v; }));
 
    AddItem(std::make_unique<InGameUIItem>( //
+      Settings::m_propPlayer_BloomScale, 100.f, "%3.0f %%"s, //
+      [this]() { return m_player->m_renderer->m_bloomScale; }, //
+      [this](float, float v) { m_player->m_renderer->m_bloomScale = v; }));
+
+   AddItem(std::make_unique<InGameUIItem>( //
       Settings::m_propPlayer_ForceMotionBlurOff, //
       [this]() { return m_player->m_renderer->m_motionBlurOff; }, //
       [this](bool v) { m_player->m_renderer->m_motionBlurOff = v; }));

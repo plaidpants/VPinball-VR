@@ -2960,7 +2960,7 @@ void Player::BuildDesktopBackdropBackglass()
    for (BackdropComposer::Rect &window : windows)
       window = { window.x0 * sx, window.y0 * sy, window.x1 * sx, window.y1 * sy };
    // Real backglasses are slightly wider than high: give the panel the proportions of the art, within what a backbox may look like
-   m_vrBackglassAspect = clamp(layout.aspect, 1.05f, 1.5f);
+   m_vrBackglassAspect = clamp(layout.aspect, 1.05f, layout.isRoom ? 2.f : 1.5f); // Walls are wide
    constexpr unsigned int panelH = 1200;
    const unsigned int panelW = static_cast<unsigned int>(static_cast<float>(panelH) * m_vrBackglassAspect) & ~3u;
    const std::shared_ptr<BaseTexture> picture = BaseTexture::Create(panelW, panelH, BaseTexture::SRGB);
@@ -3003,7 +3003,7 @@ void Player::BuildDesktopBackdropBackglass()
    PLOGI << "VR backglass: made from image '" << sourceName << "' " << layout.width << 'x' << layout.height << ", left part " << layout.leftX << ".." << (layout.leftX + layout.leftW)
          << ", right part " << layout.rightX << ".." << (layout.rightX + layout.rightW) << ", rows " << layout.top << ".." << layout.bottom
          << (layout.overlap ? ", overlapping" : ", no overlap") << " (match " << layout.score << "), right part at " << layout.shiftX << ',' << layout.shiftY << " scale " << layout.scaleX
-         << ", aspect " << layout.aspect << ", " << windows.size() << " reels";
+         << ", aspect " << layout.aspect << (layout.isRoom ? ", room" : "") << ", " << windows.size() << " reels";
    #ifdef __ANDROID__
    // Small previews of the source and of the result, to be able to check from the log how the art of a table is handled
    for (const auto &[label, preview] : { std::make_pair("source", source->GetPreview(480)), std::make_pair("result", picture->GetPreview(360)) })

@@ -16,7 +16,6 @@ class PinTable;
 class Renderer final
 {
 public:
-   void GetScaledSize(const float scale, int& width, int& height) const;
    Renderer(PinTable* const table, VPX::Window* wnd, VideoSyncMode& syncMode, const StereoMode stereo3D);
    ~Renderer();
 
@@ -303,6 +302,7 @@ private:
       RenderTarget* m_motionBlur;
    };
    vector<ResolutionTargets> m_unusedTargets;
+   void GetScaledSize(const float scale, int& width, int& height) const;
    bool SetRenderScale(const float scale); // Returns true if the render targets were changed
    void SetupRenderSizeUniforms();
 

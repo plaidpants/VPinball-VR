@@ -67,7 +67,7 @@ fun ImportTableDropdownMenu(
         HorizontalDivider()
 
         DropdownMenuItem(
-            text = { Text(text = if (remaining > 0) "Download from Archive.org ($remaining left)" else "Download from Archive.org", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface) },
+            text = { Text(text = if (remaining > 0) "Download tables ($remaining left)" else "Download tables", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface) },
             onClick = onDownloadFromArchive,
         )
     }

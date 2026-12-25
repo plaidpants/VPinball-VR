@@ -15,6 +15,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import org.vpinball.app.download.TableSource
 import org.vpinball.app.jni.VPinballLogLevel
 import org.vpinball.app.jni.VPinballPath
 import org.vpinball.app.jni.VPinballSettingsSection.STANDALONE
@@ -119,8 +120,8 @@ class TableManager(private val context: Context) {
                     return@withContext false
                 }
 
-                // Attach the ROM (and NVRAM) from the Visual Pinball Collection on archive.org, like the
-                // "Download from Archive.org" flow. Best-effort: the table still imports if this fails.
+                // Attach the ROM (and NVRAM) from the collection chosen by the user, like the
+                // table downloader does. Best-effort: the table still imports if this fails.
                 for (table in newTables) {
                     fetchRomForTable(table, onProgress)
                 }
@@ -172,7 +173,7 @@ class TableManager(private val context: Context) {
      * 1. Read the ROM name(s) the table script declares (no guessing).
      * 2. If the ROM is already in the table folder (pinmame/roms, roms/ or next to the .vpx) or in the
      *    shared tables/pinmame/roms folder, use it (copied into <table>/pinmame/roms if needed); no download.
-     * 3. Otherwise download it from the Visual Pinball Collection on archive.org.
+     * 3. Otherwise download it from the collection chosen by the user, if any (see TableSource).
      * An existing NVRAM is never overwritten. If anything fails the table still imports.
      */
     private suspend fun fetchRomForTable(table: Table, onProgress: (Int, String) -> Unit) {
@@ -202,6 +203,10 @@ class TableManager(private val context: Context) {
             }
 
             // 2) Download from the collection.
+            if (TableSource.current == null) {
+                VPinballManager.log(VPinballLogLevel.WARN, "ROM: ${table.name} needs ${candidates.joinToString()}; not found locally, and no download link was given")
+                return
+            }
             RomFetcher.loadCollection()
             val romName = candidates.firstOrNull { RomFetcher.inCollection(it) }
             val romPath = romName?.let { RomFetcher.romPath(it) }
@@ -239,6 +244,7 @@ class TableManager(private val context: Context) {
             VPinballManager.log(VPinballLogLevel.INFO, "ROM: keeping existing NVRAM $rom.nv")
             return
         }
+        if (TableSource.current == null) return
         try {
             RomFetcher.loadCollection()
             val nvPath = RomFetcher.nvramPath(rom) ?: return

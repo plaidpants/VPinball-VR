@@ -24,6 +24,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -80,7 +84,8 @@ private val keyboardRows = listOf("1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCV
 
 /** A small keyboard to search tables. */
 @Composable
-fun VrKeyboard(state: TextFieldState, onDone: () -> Unit, modifier: Modifier = Modifier) {
+fun VrKeyboard(state: TextFieldState, onDone: () -> Unit, modifier: Modifier = Modifier, forLinks: Boolean = false) {
+    var isUpper by remember { mutableStateOf(false) }
     Column(
         modifier =
             modifier
@@ -93,8 +98,15 @@ fun VrKeyboard(state: TextFieldState, onDone: () -> Unit, modifier: Modifier = M
     ) {
         keyboardRows.forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                row.forEach { char -> Key(char.toString()) { state.type(char.lowercaseChar().toString()) } }
+                row.forEach { char -> Key(if (forLinks && !isUpper) char.lowercase() else char.toString()) { state.type(if (isUpper) char.toString() else char.lowercase()) } }
                 if (row == keyboardRows.first()) Key("Delete", width = 96.dp) { state.deleteLast() }
+            }
+        }
+        if (forLinks) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Key(if (isUpper) "abc" else "ABC", width = 96.dp) { isUpper = !isUpper }
+                listOf("-", "_", ".", "/", ":", "%").forEach { char -> Key(char) { state.type(char) } }
+                Key("https://", width = 110.dp) { state.type("https://") }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

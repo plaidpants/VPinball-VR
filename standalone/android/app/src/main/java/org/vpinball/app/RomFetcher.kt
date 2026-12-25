@@ -1,7 +1,6 @@
 package org.vpinball.app
 
 import java.io.File
-import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlinx.coroutines.CancellationException
@@ -13,19 +12,14 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.vpinball.app.download.TableSource
 import org.vpinball.app.jni.VPinballStatus
 
 /**
- * Looks up and downloads a table's ROM (and NVRAM) from the Visual Pinball Collection on archive.org.
- *
- * Shared by the "Download from Archive.org" flow and the manual "Files" import so both attach the
- * same ROM. The collection's ROM/NVRAM index is fetched once and cached for the app's lifetime.
+ * Looks up and downloads a table's ROM (and NVRAM) from the collection chosen by the user (see TableSource), if any,
+ * for tables imported from a file. The collection's ROM/NVRAM index is fetched once and cached.
  */
 object RomFetcher {
-    const val ITEM = "Visual-Pinball-Collection-2025-12-29"
-    const val BASE_URL = "https://archive.org/download/$ITEM"
-    private const val FILES_XML = "$BASE_URL/${ITEM}_files.xml"
-
     private val client =
         OkHttpClient.Builder()
             .followRedirects(true)
@@ -37,15 +31,18 @@ object RomFetcher {
     private val roms = mutableMapOf<String, String>()
     private val nvrams = mutableMapOf<String, String>()
     private val loadMutex = Mutex()
-    @Volatile private var loaded = false
+    @Volatile private var loaded: TableSource? = null
 
     /** Fetch (once) the collection's ROM/NVRAM index. Idempotent and safe to call from any flow. */
     suspend fun loadCollection() {
-        if (loaded) return
+        val source = TableSource.current ?: throw Exception("no download link was given")
+        if (loaded == source) return
         loadMutex.withLock {
-            if (loaded) return@withLock
+            if (loaded == source) return@withLock
+            roms.clear()
+            nvrams.clear()
             withContext(Dispatchers.IO) {
-                val request = Request.Builder().url(FILES_XML).build()
+                val request = Request.Builder().url(source.indexUrl).build()
                 client.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) throw Exception("HTTP ${response.code}")
                     val body = response.body ?: throw Exception("Empty response")
@@ -65,7 +62,7 @@ object RomFetcher {
                     }
                 }
             }
-            loaded = true
+            loaded = source
         }
     }
 
@@ -112,7 +109,7 @@ object RomFetcher {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ServerBusyException) {
-                if (attempt >= 3) throw Exception("HTTP ${e.code} for ${path.substringAfterLast('/')} (archive.org is busy, try again later)")
+                if (attempt >= 3) throw Exception("HTTP ${e.code} for ${path.substringAfterLast('/')} (the server is busy, try again later)")
                 delay(3000L * attempt)
                 attempt++
             }
@@ -123,7 +120,7 @@ object RomFetcher {
 
     private suspend fun downloadOnce(path: String, dest: File) =
         withContext(Dispatchers.IO) {
-            val request = Request.Builder().url(urlFor(path)).build()
+            val request = Request.Builder().url((loaded ?: throw Exception("no download link was given")).urlFor(path)).build()
             ensureActive()
             client.newCall(request).execute().use { response ->
                 if (response.code >= 500) throw ServerBusyException(response.code)
@@ -143,7 +140,4 @@ object RomFetcher {
                 }
             }
         }
-
-    fun urlFor(path: String): String =
-        BASE_URL + "/" + path.split('/').joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
 }

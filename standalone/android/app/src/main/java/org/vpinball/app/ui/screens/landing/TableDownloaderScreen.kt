@@ -5,12 +5,15 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -28,6 +31,8 @@ import org.vpinball.app.ui.theme.VPinballTheme
 fun TableDownloaderScreen(onClose: () -> Unit) {
     BackHandler(onBack = onClose)
     LaunchedEffect(Unit) { TableDownloadQueue.loadIndex() }
+    val source by TableDownloadQueue.source.collectAsState()
+    var isEditingSource by remember { mutableStateOf(false) }
     val entries by TableDownloadQueue.entries.collectAsState()
     val isLoading by TableDownloadQueue.isLoading.collectAsState()
     val status by TableDownloadQueue.status.collectAsState()
@@ -63,9 +68,22 @@ fun TableDownloaderScreen(onClose: () -> Unit) {
                 )
             }
         ) { padding ->
+            val currentSource = source
+            if (currentSource == null || isEditingSource) {
+                SourceEditor(
+                    currentLink = currentSource?.link.orEmpty(),
+                    onCancel = if (currentSource != null) ({ isEditingSource = false }) else null,
+                    onAccepted = { isEditingSource = false },
+                    modifier = Modifier.fillMaxSize().padding(padding),
+                )
+                return@Scaffold
+            }
             Box(modifier = Modifier.fillMaxSize().padding(padding)) {
                 Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-                    Text("Visual Pinball Collection 2025-12-29", style = MaterialTheme.typography.titleMedium)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(currentSource.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { isEditingSource = true }, enabled = !isDownloading && !isImporting) { Text("Change link") }
+                    }
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (isLoading) {
@@ -143,6 +161,40 @@ fun TableDownloaderScreen(onClose: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** Asks for the link to download tables from. */
+@Composable
+private fun SourceEditor(currentLink: String, onCancel: (() -> Unit)?, onAccepted: () -> Unit, modifier: Modifier = Modifier) {
+    val state = rememberTextFieldState(currentLink)
+    val clipboard = LocalClipboardManager.current
+    var error by remember { mutableStateOf("") }
+    LaunchedEffect(state.text) { error = "" }
+    fun accept() {
+        if (TableDownloadQueue.setSource(state.text.toString())) onAccepted()
+        else error = "This link is not supported. It must be an Internet Archive item, or an https link to an .xml list of files."
+    }
+    Box(modifier = modifier) {
+        Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+            Text("Where should tables be downloaded from?", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Enter the link or the name of an Internet Archive item, or the link of your own list of tables. You can copy it in the browser of the headset, " +
+                    "then paste it here. Only use tables and ROMs that you have the right to use. You can also add your own files with Import from Files.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Spacer(Modifier.height(12.dp))
+            WithVrKeyboard { OutlinedTextField(state = state, lineLimits = TextFieldLineLimits.SingleLine, modifier = Modifier.fillMaxWidth()) }
+            if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { accept() }, enabled = state.text.isNotBlank()) { Text("Use this link") }
+                OutlinedButton(onClick = { clipboard.getText()?.text?.let { state.setTextAndPlaceCursorAtEnd(it.trim()) } }) { Text("Paste") }
+                if (onCancel != null) TextButton(onClick = onCancel) { Text("Cancel") }
+            }
+        }
+        if (useVrKeyboard) VrKeyboard(state = state, onDone = { accept() }, modifier = Modifier.align(Alignment.BottomCenter), forLinks = true)
     }
 }
 

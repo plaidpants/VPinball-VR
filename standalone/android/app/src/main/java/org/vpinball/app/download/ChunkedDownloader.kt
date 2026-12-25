@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Downloads a file over a few connections at once, since archive.org limits the speed of each of them.
+ * Downloads a file over a few connections at once, since some servers (like archive.org) limit the speed of each of them.
  *
  * The file is split in chunks. Finished ones are recorded next to the partial file, so an interrupted download (headset put to sleep,
  * application closed, network lost) continues where it was. Loss of the network is not an error: it retries until it is back or cancelled.
@@ -186,7 +186,7 @@ class ChunkedDownloader(
                 failures++
                 if (e is HttpException) {
                     if ((e.code < 500 && e.code != 429 && e.code != 408) || failures >= 8) throw e
-                    onRetry("archive.org is busy, trying again")
+                    onRetry("The server is busy, trying again")
                 } else {
                     if (e is java.io.FileNotFoundException || e.message?.contains("ENOSPC") == true) throw e
                     if (failures > 1) onRetry("Waiting for the network")

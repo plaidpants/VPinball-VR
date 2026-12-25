@@ -2,7 +2,6 @@ package org.vpinball.app.download
 
 import android.content.Context
 import java.io.File
-import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlinx.coroutines.CancellationException
@@ -27,7 +26,7 @@ import org.vpinball.app.VPinballManager
 import org.vpinball.app.jni.VPinballLogLevel
 import org.vpinball.app.jni.VPinballStatus
 
-/** One table folder of the Visual Pinball Collection on archive.org. */
+/** One table folder of the collection chosen by the user. */
 data class ArchiveTableEntry(
     val name: String,
     val vpxPath: String,
@@ -66,9 +65,6 @@ data class DownloadProgress(val receivedBytes: Long, val totalBytes: Long, val b
  * playing. The waiting tables are remembered, so they continue the next time the application is opened.
  */
 object TableDownloadQueue {
-    private const val ITEM = "Visual-Pinball-Collection-2025-12-29"
-    private const val BASE_URL = "https://archive.org/download/$ITEM"
-    private const val FILES_XML = "$BASE_URL/${ITEM}_files.xml"
     private const val PREFS = "table_downloads"
     private const val PREFS_QUEUE = "queue"
     private const val CONNECTIONS = 4
@@ -80,6 +76,9 @@ object TableDownloadQueue {
     private val prefs by lazy { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     // Not in the cache folder: Android empties it at any time to get some space, even while downloading
     private val workDir by lazy { File(context.noBackupFilesDir, "archive_download") }
+
+    private val _source = MutableStateFlow<TableSource?>(null)
+    val source: StateFlow<TableSource?> = _source.asStateFlow()
 
     private val _entries = MutableStateFlow<List<ArchiveTableEntry>>(emptyList())
     val entries: StateFlow<List<ArchiveTableEntry>> = _entries.asStateFlow()
@@ -114,6 +113,8 @@ object TableDownloadQueue {
 
     fun initialize(context: Context) {
         this.context = context.applicationContext
+        TableSource.initialize(this.context)
+        _source.value = TableSource.current
     }
 
     /** Continue the downloads that were interrupted when the application was closed, if any. */
@@ -121,22 +122,43 @@ object TableDownloadQueue {
         if (savedQueue().isNotEmpty()) loadIndex()
     }
 
+    /** Use the tables of another link. Returns false if it is not supported, or if a table is being downloaded from the current one. */
+    fun setSource(link: String): Boolean {
+        val source = TableSource.parse(link) ?: return false
+        if (_queue.value.any { it.state == DownloadState.DOWNLOADING || it.state == DownloadState.IMPORTING }) return false
+        if (source == _source.value && _entries.value.isNotEmpty()) return true
+        clearWaiting()
+        indexJob?.cancel()
+        _isLoading.value = false
+        _entries.value = emptyList()
+        TableSource.set(source)
+        _source.value = source
+        loadIndex()
+        return true
+    }
+
+    private var indexJob: Job? = null
+
     fun loadIndex() {
+        val source = _source.value ?: return
         if (_entries.value.isNotEmpty() || _isLoading.value) return
         _isLoading.value = true
-        scope.launch {
+        indexJob = scope.launch {
             _status.value = "Fetching table list..."
             try {
-                val list = withContext(Dispatchers.IO) { fetchIndex() }
+                val list = withContext(Dispatchers.IO) { fetchIndex(source) }
+                if (_source.value != source) return@launch
                 _entries.value = list
-                _status.value = "${list.size} tables. Select the ones to download."
+                _status.value = if (list.isEmpty()) "No table found at this link." else "${list.size} tables. Select the ones to download."
                 val byName = list.associateBy { it.name }
                 savedQueue().mapNotNull { byName[it] }.forEach { enqueue(it) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 VPinballManager.log(VPinballLogLevel.ERROR, "Table list failed: $e")
                 _status.value = "Could not load the table list: ${describe(e)}"
             } finally {
-                _isLoading.value = false
+                if (_source.value == source) _isLoading.value = false
             }
         }
     }
@@ -306,9 +328,9 @@ object TableDownloadQueue {
         }
     }
 
-    private fun fetchIndex(): List<ArchiveTableEntry> {
+    private fun fetchIndex(source: TableSource): List<ArchiveTableEntry> {
         val client = OkHttpClient.Builder().followRedirects(true).connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
-        val request = Request.Builder().url(FILES_XML).build()
+        val request = Request.Builder().url(source.indexUrl).build()
         val doc =
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) throw Exception("HTTP ${response.code}")
@@ -367,8 +389,7 @@ object TableDownloadQueue {
         return patterns.firstNotNullOfOrNull { p -> p.find(text)?.groupValues?.get(1) }
     }
 
-    private fun urlFor(path: String): String =
-        BASE_URL + "/" + path.split('/').joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
+    private fun urlFor(path: String): String = (_source.value ?: throw Exception("no download link was given")).urlFor(path)
 
     private fun mb(bytes: Long) = "${(bytes / (1024 * 1024)).coerceAtLeast(1)} MB"
 

@@ -178,6 +178,7 @@ public:
    // Post processing
    void SetScreenOffset(const float x, const float y); // set render offset in screen coordinates, e.g., for the nudge shake
    bool m_bloomOff = false;
+   float m_maxLight = 1.f; // User setting, 1 = not limited (VR on Android only, as it needs rebuilt shaders)
    float m_bloomScale = 1.f; // User setting, applied to the strength defined by the table
    bool m_motionBlurOff = false;
    int m_FXAA; // =FXAASettings

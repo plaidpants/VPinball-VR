@@ -24,6 +24,7 @@ uniform vec4 bloom_dither_colorgrade;
 #define do_bloom       (bloom_dither_colorgrade.x == 1.)
 #define do_dither      (bloom_dither_colorgrade.y == 1.)
 #define do_color_grade (bloom_dither_colorgrade.z == 1.)
+#define max_light      (bloom_dither_colorgrade.w) // 0 if not limited
 
 uniform vec4 exposure_wcg;
 #define exposure                    (exposure_wcg.x)
@@ -581,6 +582,15 @@ void main()
       result += texStereoNoLod(tex_bloom, v_texcoord0).rgb; //!! offset?
 
    result *= exposure;
+
+   BRANCH if (max_light > 0.)
+   {
+      // Compress what is brighter than the limit chosen by the user, keeping its color instead of letting it burn to white. Darker areas are left untouched
+      const float light = max(result.x, max(result.y, result.z));
+      const float knee = 0.6 * max_light;
+      if (light > knee)
+         result *= (knee + (max_light - knee) * (1.0 - exp((knee - light) / (max_light - knee)))) / light;
+   }
 
    if (isHDR2020) // scale by 1/hdr_headroom (so everything that is within the displays range is now mapped to 0..1)
       result *= sceneLum_x_invDisplayMaxLum; // scale by scene luminance to get nits, then divide by display max luminance (in nits) to get a display-matching 0..1 range before tonemapping

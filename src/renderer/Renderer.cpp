@@ -65,6 +65,7 @@ Renderer::Renderer(PinTable* const table, VPX::Window* wnd, VideoSyncMode& syncM
    m_ss_refl = m_table->m_settings.GetPlayer_SSRefl();
    m_bloomOff = m_table->m_settings.GetPlayer_ForceBloomOff();
    m_bloomScale = m_table->m_settings.GetPlayer_BloomScale();
+   m_maxLight = m_table->m_settings.GetPlayer_MaxLight();
    m_motionBlurOff = m_table->m_settings.GetPlayer_ForceMotionBlurOff();
    m_maxReflectionMode = (RenderProbe::ReflectionMode)m_table->m_settings.GetPlayer_PFReflection();
    m_trailForBalls = m_table->m_settings.GetPlayer_BallTrail();
@@ -2594,7 +2595,7 @@ void Renderer::SetupTonemapping(RenderTarget* renderedRT, RenderTarget* tonemapR
       IsBloomEnabled() ? 1.f : 0.f, // Bloom
       (!isHdr2020 && (m_renderDevice->GetOutputBackBuffer()->GetColorFormat() != colorFormat::RGBA10)) ? 1.f : 0.f, // Dither
       (pin != nullptr) ? 1.f : 0.f, /* LUT colorgrade */
-      0.f);
+      m_maxLight < 0.995f ? 2.f * powf(m_maxLight, 2.2f) : 0.f); // Maximum light: tonemappers get close to white for a light of 2
    if (IsBloomEnabled())
       m_renderDevice->AddRenderTargetDependency(GetBlurredBloomTexture());
    m_renderDevice->m_FBShader->SetVector(ShaderUniform::w_h_height,

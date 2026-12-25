@@ -161,6 +161,7 @@ PropBool(Player, HDRDisableToneMapper, "Disable tonemapping on HDR display"s, "D
 PropFloat(Player, HDRGlobalExposure, "HDR Display Global Exposure"s, "Global exposure scale multiplier for high dynamic range (HDR) capable monitors"s, 0.f, 5.f, 1.f);
 PropBool(Player, ForceBloomOff, "Disable Bloom"s, "Disable postprocessed bloom filter"s, false);
 PropFloat(Player, BloomScale, "Bloom Strength"s, "Strength of the glow around bright lights, relatively to the one chosen by the author of the table (100%).\nLower it for tables whose lights are overexposed"s, 0.f, 2.f, 1.f);
+PropFloat(Player, MaxLight, "Maximum Light"s, "Limit the brightness of the lights, keeping their color instead of letting them burn to white. The rest of the table is not changed (100% = no limit)"s, 0.2f, 1.f, 1.f);
 PropBool(Player, ForceMotionBlurOff, "Disable Motion Blur"s, "Disable ball motion blur.\nThis feature is BGFX only (and not supported in VR or headtracking)"s, false);
 PropBool(Player, ForceAnisotropicFiltering, "Force Anisotropic Filtering"s, "Force anisotropic filtering for better rendering quality/texture clarity at the cost of a bit of performance"s, true);
 PropBool(Player, CompressTextures, "Compress Textures"s, "Automatically compress textures for better performance. On mobile, this is only done the first time a table is played"s, g_isMobile);

@@ -498,6 +498,12 @@ void GraphicSettingsPage::BuildPage()
       [this]() { return m_player->m_renderer->m_bloomScale; }, //
       [this](float, float v) { m_player->m_renderer->m_bloomScale = v; }));
 
+   if (g_isAndroid && m_player->m_vrDevice)
+      AddItem(std::make_unique<InGameUIItem>( //
+         Settings::m_propPlayer_MaxLight, 100.f, "%3.0f %%"s, //
+         [this]() { return m_player->m_renderer->m_maxLight; }, //
+         [this](float, float v) { m_player->m_renderer->m_maxLight = v; }));
+
    AddItem(std::make_unique<InGameUIItem>( //
       Settings::m_propPlayer_ForceMotionBlurOff, //
       [this]() { return m_player->m_renderer->m_motionBlurOff; }, //

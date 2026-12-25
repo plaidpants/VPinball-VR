@@ -226,6 +226,8 @@ public:
    float StartAutoResolution(const Settings& tableSettings);
    bool IsAutoResolutionEnabled() const { return m_autoResolutionEnabled; }
    enum SwitchMode { SwitchOff, SwitchOn, SwitchCompare };
+   int GetSimplifiedPartsMode() const { return m_simplifiedPartsMode; }
+   void SetSimplifiedPartsMode(const int mode) { m_simplifiedPartsMode = mode; } // Applied immediately, if not disabled when the table was loaded
    int GetHalfReflectionsMode() const { return m_halfReflectionsMode; }
    void SetHalfReflectionsMode(const int mode) { m_halfReflectionsMode = mode; } // Applied immediately
    int GetFastShadingMode() const { return m_fastShadingMode; }
@@ -349,6 +351,7 @@ private:
    std::atomic<bool> m_autoResolutionEnabled = false;
    std::atomic<int> m_fastShadingMode = 0;
    std::atomic<int> m_halfReflectionsMode = 0;
+   std::atomic<int> m_simplifiedPartsMode = 0;
    void UpdateLiveSwitches(const float elapsed, const float gpuMs, const bool isPlaying); // Render thread
    struct
    {

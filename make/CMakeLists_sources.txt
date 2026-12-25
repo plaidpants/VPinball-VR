@@ -76,6 +76,8 @@ set(VPX_SOURCES
    src/input/SDLInputHandler.h
    src/input/XRInputHandler.h
 
+   src/math/MeshSimplifier.cpp
+   src/math/MeshSimplifier.h
    src/math/bbox.h
    src/math/ExponentialMovingAverage.h
    src/math/HighPassFilter.cpp
@@ -469,6 +471,12 @@ set(VPX_SOURCES
    third-party/include/implot/implot_internal.h
    third-party/include/mINI/ini.h
    third-party/include/qoi/qoi.h
+   third-party/include/meshoptimizer/allocator.cpp
+   third-party/include/meshoptimizer/indexgenerator.cpp
+   third-party/include/meshoptimizer/meshoptimizer.h
+   third-party/include/meshoptimizer/simplifier.cpp
+   third-party/include/meshoptimizer/vcacheoptimizer.cpp
+   third-party/include/meshoptimizer/vfetchoptimizer.cpp
    third-party/include/progmesh.cpp
    third-party/include/progmesh.h
    third-party/include/progmesh_vecmatquat_minimal.h

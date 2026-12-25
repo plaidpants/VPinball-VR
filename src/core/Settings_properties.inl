@@ -275,6 +275,7 @@ PropFloatUnbounded(PlayerVR, ResFactor, "ResFactor"s, ""s, -1.f); // Ratio of th
 PropBool(PlayerVR, AutoResolution, "Automatic Resolution"s, "Adjust the resolution while playing to keep the table smooth: lowered when the headset can not follow (multiball,...), raised back when it can.\nReplaces 'Full Scene Anti Aliasing', and is switched off by changing it"s, g_isMobile);
 PropEnum(PlayerVR, FastShading, "Fast Shading"s, "Use table shaders optimized for the headset. They are made to look the same as the default ones.\n'Compare' switches between both every 5 seconds and writes the measured GPU times to the log"s, int, 1, "Off"s, "On"s, "Compare (test)"s);
 PropEnum(PlayerVR, HalfReflections, "Half Resolution Reflections"s, "Draw the playfield reflections at half resolution: faster but slightly softer.\n'Compare' switches between both every 5 seconds and writes the measured GPU times to the log"s, int, 1, "Off"s, "On"s, "Compare (test)"s);
+PropEnum(PlayerVR, SimplifiedParts, "Simplified Parts"s, "Draw parts with fewer triangles where it can not be seen: much faster on detailed tables.\n'Compare' switches between both every 5 seconds and writes the measured GPU times to the log"s, int, 1, "Off"s, "On"s, "Compare (test)"s);
 PropBool(PlayerVR, LockFeetToGround, "Lock Feet to Ground"s, "Lock cabinet feet to ground. This usually feels more natural (avoid floating cabinet) but may be deactivated for example for playing mini flipper seated at a desk."s, true);
 
 // Physics override profiles

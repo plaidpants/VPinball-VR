@@ -819,6 +819,7 @@
     <ClCompile Include="$(SolutionDir)/../../src/math/HighPassFilter.cpp" />
     <ClCompile Include="$(SolutionDir)/../../src/math/math.cpp" />
     <ClCompile Include="$(SolutionDir)/../../src/math/matrix.cpp" />
+    <ClCompile Include="$(SolutionDir)/../../src/math/MeshSimplifier.cpp" />
     <ClCompile Include="$(SolutionDir)/../../src/math/Mesh.cpp" />
     <ClCompile Include="$(SolutionDir)/../../src/parts/ball.cpp" />
     <ClCompile Include="$(SolutionDir)/../../src/parts/bumper.cpp" />
@@ -1095,6 +1096,11 @@
       <GenerateXMLDocumentationFiles>false</GenerateXMLDocumentationFiles>
       <FileType>CppCode</FileType>
     </ClCompile>
+    <ClCompile Include="$(SolutionDir)/../../third-party/include/meshoptimizer/allocator.cpp" />
+    <ClCompile Include="$(SolutionDir)/../../third-party/include/meshoptimizer/indexgenerator.cpp" />
+    <ClCompile Include="$(SolutionDir)/../../third-party/include/meshoptimizer/simplifier.cpp" />
+    <ClCompile Include="$(SolutionDir)/../../third-party/include/meshoptimizer/vcacheoptimizer.cpp" />
+    <ClCompile Include="$(SolutionDir)/../../third-party/include/meshoptimizer/vfetchoptimizer.cpp" />
     <ClCompile Include="$(SolutionDir)/../../third-party/include/progmesh.cpp" />
     <ClCompile Include="$(SolutionDir)/../../third-party/include/serial.cpp" />
     <ClCompile Include="$(SolutionDir)/../../third-party/include/tinyxml2/tinyxml2.cpp">

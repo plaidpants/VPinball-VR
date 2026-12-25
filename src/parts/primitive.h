@@ -285,6 +285,10 @@ public:
    void ExportMesh(ObjLoader &loader) final;
 
    const Matrix3D &RecalculateMatrices();
+
+   // Prepare simplified meshes for the detailed parts, to be called before RenderSetup
+   static void PrepareSimplifiedMeshes(const vector<IEditable *> &parts);
+   static std::atomic<bool> m_useSimplifiedMeshes; // Live switch
    void TransformVertices();
 
    // Fills 'triangles' with 3 consecutive 2D vertices per mesh triangle, in reversed winding order
@@ -386,6 +390,9 @@ private:
    vector<float> m_normals; // only z component actually
 
    std::shared_ptr<MeshBuffer> m_meshBuffer;
+   std::shared_ptr<MeshBuffer> m_simplifiedMeshBuffer; // Same with less triangles, null if not simplified
+   vector<Vertex3D_NoTex2> m_simplifiedVertices; // Prepared before RenderSetup, then moved to the above buffer
+   vector<unsigned int> m_simplifiedIndices;
    std::shared_ptr<MeshBuffer> m_meshEdgeBuffer;
    bool m_vertexBufferRegenerate = true;
 };

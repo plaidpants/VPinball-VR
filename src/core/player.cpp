@@ -1076,6 +1076,13 @@ Player::Player(PinTable *const table, const PlayMode playMode)
    m_renderer->SetAnisoFiltering(m_ptable->m_settings.GetPlayer_ForceAnisotropicFiltering());
    for (RenderProbe *probe : m_ptable->m_vrenderprobe)
       probe->RenderSetup(m_renderer.get());
+   #if defined(ENABLE_XR) && defined(__ANDROID__)
+   if (m_vrDevice != nullptr && m_ptable->m_settings.GetPlayerVR_SimplifiedParts() != 0)
+   {
+      UpdateLoadingScreen("Simplifying detailed parts..."s);
+      Primitive::PrepareSimplifiedMeshes(m_ptable->GetParts());
+   }
+   #endif
    for (auto editable : m_ptable->GetParts())
    {
       if (editable->GetItemType() == ItemTypeEnum::eItemBall)

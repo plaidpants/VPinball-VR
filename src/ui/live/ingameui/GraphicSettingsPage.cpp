@@ -339,6 +339,11 @@ void GraphicSettingsPage::BuildPage()
          Settings::m_propPlayerVR_HalfReflections, //
          [this]() { return m_player->m_vrDevice->GetHalfReflectionsMode(); }, //
          [this](int, int v) { m_player->m_vrDevice->SetHalfReflectionsMode(v); }));
+
+      AddItem(std::make_unique<InGameUIItem>( //
+         Settings::m_propPlayerVR_SimplifiedParts, //
+         [this]() { return m_player->m_vrDevice->GetSimplifiedPartsMode(); }, //
+         [this](int, int v) { m_player->m_vrDevice->SetSimplifiedPartsMode(v); }));
       #endif
    }
    #endif

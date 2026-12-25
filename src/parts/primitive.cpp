@@ -6,6 +6,7 @@
 #include "core/VPApp.h"
 #include "parts/light.h"
 #include "parts/Collection.h"
+#include "math/MeshSimplifier.h"
 #include "renderer/Renderer.h"
 #include "renderer/RenderCommand.h"
 #include "renderer/Shader.h"
@@ -16,6 +17,7 @@
 #include "forsyth.h"
 #include "progmesh.h"
 #include "miniz/miniz.h"
+#include "ThreadPool.h"
 
 
 Primitive::~Primitive()
@@ -861,6 +863,14 @@ void Primitive::RenderSetup(Renderer *renderer)
       // Compute and upload mesh to let a chance for renderdevice to share the buffers with other static objects
       RecalculateMatrices();
       m_mesh.UploadToVB(vertexBuffer, m_currentFrame);
+
+      if (!m_simplifiedIndices.empty())
+      {
+         std::shared_ptr<VertexBuffer> simplifiedVertexBuffer
+            = std::make_shared<VertexBuffer>(m_renderer->m_renderDevice, static_cast<unsigned int>(m_simplifiedVertices.size()), reinterpret_cast<const float *>(m_simplifiedVertices.data()));
+         std::shared_ptr<IndexBuffer> simplifiedIndexBuffer = std::make_shared<IndexBuffer>(m_renderer->m_renderDevice, m_simplifiedIndices);
+         m_simplifiedMeshBuffer = std::make_shared<MeshBuffer>(GetName(), simplifiedVertexBuffer, simplifiedIndexBuffer, true);
+      }
    }
    else
    {
@@ -868,11 +878,83 @@ void Primitive::RenderSetup(Renderer *renderer)
       m_skipRendering = true;
    }
    m_vertexBufferRegenerate = false;
+   m_simplifiedVertices = {};
+   m_simplifiedIndices = {};
+}
+
+std::atomic<bool> Primitive::m_useSimplifiedMeshes = true;
+
+void Primitive::PrepareSimplifiedMeshes(const vector<IEditable *> &parts)
+{
+   static_assert(sizeof(MeshSimplifier::Vertex) == sizeof(Vertex3D_NoTex2));
+   constexpr size_t minTriangles = 400; // Nothing to gain on simple parts
+   constexpr float maxError = 0.25f; // 0.13mm, a fraction of a pixel of a headset when looking from 50cm
+   const uint64_t start = usec();
+   vector<Primitive *> primitives;
+   vector<MeshSimplifier::Part> meshes;
+   size_t nTotal = 0;
+   for (IEditable *const part : parts)
+   {
+      if (part->GetItemType() != eItemPrimitive)
+         continue;
+      Primitive *const prim = static_cast<Primitive *>(part);
+      prim->m_simplifiedVertices.clear();
+      prim->m_simplifiedIndices.clear();
+      nTotal += prim->m_mesh.NumIndices() / 3;
+      if (!prim->m_d.m_use3DMesh || !prim->m_mesh.m_animationFrames.empty() || prim->m_mesh.NumIndices() < minTriangles * 3)
+         continue;
+      prim->RecalculateMatrices();
+      MeshSimplifier::Part &mesh = meshes.emplace_back();
+      primitives.push_back(prim);
+      mesh.vertices = reinterpret_cast<const MeshSimplifier::Vertex *>(prim->m_mesh.m_vertices.data());
+      mesh.vertexCount = prim->m_mesh.NumVertices();
+      mesh.indices = prim->m_mesh.m_indices.data();
+      mesh.indexCount = prim->m_mesh.NumIndices();
+      for (int i = 0; i < 4; i++)
+         for (int j = 0; j < 3; j++)
+            mesh.world[i][j] = prim->m_fullMatrix.m[i][j];
+      const Material *const mat = prim->m_ptable->GetMaterial(prim->m_d.m_szMaterial);
+      const Texture *const img = prim->m_ptable->GetImage(prim->m_d.m_szImage);
+      mesh.keepOrder = mat->m_bOpacityActive || prim->m_d.m_addBlend || (img && !img->IsOpaque());
+   }
+   if (meshes.empty())
+      return;
+   const int nGroups = MeshSimplifier::FindGroups(meshes);
+   vector<vector<MeshSimplifier::Part *>> groups(nGroups);
+   for (MeshSimplifier::Part &mesh : meshes)
+      groups[mesh.group].push_back(&mesh);
+   std::ranges::stable_sort(groups, [](const auto &a, const auto &b) { return a.size() * a[0]->indexCount > b.size() * b[0]->indexCount; }); // Longest first, to share the work evenly
+   {
+      ThreadPool pool(g_app->GetLogicalNumberOfProcessors());
+      for (const vector<MeshSimplifier::Part *> &group : groups)
+         pool.enqueue([&group]() { MeshSimplifier::SimplifyGroup(group, maxError); });
+   }
+   size_t nBefore = 0, nAfter = 0;
+   for (size_t i = 0; i < meshes.size(); i++)
+   {
+      const MeshSimplifier::Part &mesh = meshes[i];
+      const size_t before = mesh.indexCount / 3, after = mesh.newIndices.empty() ? before : mesh.newIndices.size() / 3;
+      nBefore += before;
+      nAfter += after;
+      if (before >= 5000)
+      {
+         PLOGI << std::format("Simplified part '{}' ({}{}): {} -> {} triangles, {} -> {} vertices", primitives[i]->GetName(), mesh.group, mesh.keepOrder ? ", ordered" : "", before, after, mesh.vertexCount,
+            mesh.newIndices.empty() ? mesh.vertexCount : mesh.newVertices.size());
+      }
+      if (mesh.newIndices.empty())
+         continue;
+      const Vertex3D_NoTex2 *const vertices = reinterpret_cast<const Vertex3D_NoTex2 *>(mesh.newVertices.data());
+      primitives[i]->m_simplifiedVertices.assign(vertices, vertices + mesh.newVertices.size());
+      primitives[i]->m_simplifiedIndices = mesh.newIndices;
+   }
+   PLOGI << std::format("Simplified parts: {} detailed parts in {} groups, {} k -> {} k triangles ({} k in the whole table), in {:.1f} s", meshes.size(), nGroups, nBefore / 1000, nAfter / 1000, nTotal / 1000,
+      static_cast<double>(usec() - start) * 1e-6);
 }
 
 void Primitive::RenderRelease()
 {
    assert(m_renderer != nullptr);
+   m_simplifiedMeshBuffer = nullptr;
    m_meshBuffer = nullptr;
    m_meshEdgeBuffer = nullptr;
    m_lightmap = nullptr;
@@ -1018,6 +1100,10 @@ void Primitive::Render(const unsigned int renderMask)
       return;
    }
 
+   const bool simplified = m_useSimplifiedMeshes && m_simplifiedMeshBuffer != nullptr && !m_groupdRendering;
+   const std::shared_ptr<MeshBuffer> &meshBuffer = simplified ? m_simplifiedMeshBuffer : m_meshBuffer;
+   const uint32_t indexCount = simplified ? m_simplifiedMeshBuffer->m_ib->m_count : m_groupdRendering ? m_numGroupIndices : (uint32_t)m_mesh.NumIndices();
+
    m_renderer->m_renderDevice->ResetRenderState();
 
    // Request probes before setting up state since this can trigger a renderprobe update which modifies the render state
@@ -1078,7 +1164,7 @@ void Primitive::Render(const unsigned int renderMask)
       m_renderer->m_renderDevice->m_basicShader->SetVector(ShaderUniform::staticColor_Alpha, color.x * color.w, color.y * color.w, color.z * color.w, color.w);
       m_renderer->m_renderDevice->m_basicShader->SetTechnique(lightmap ? (img ? ShaderTechnique::unshaded_with_texture_shadow : ShaderTechnique::unshaded_without_texture_shadow)
                                                  : (img ? ShaderTechnique::unshaded_with_texture : ShaderTechnique::unshaded_without_texture));
-      m_renderer->m_renderDevice->DrawMesh(m_renderer->m_renderDevice->m_basicShader, true, m_d.m_vPosition, m_d.m_depthBias, m_meshBuffer, RenderDevice::TRIANGLELIST, 0, m_groupdRendering ? m_numGroupIndices : (uint32_t)m_mesh.NumIndices());
+      m_renderer->m_renderDevice->DrawMesh(m_renderer->m_renderDevice->m_basicShader, true, m_d.m_vPosition, m_d.m_depthBias, meshBuffer, RenderDevice::TRIANGLELIST, 0, indexCount);
    }
    else
    {
@@ -1142,7 +1228,7 @@ void Primitive::Render(const unsigned int renderMask)
                   img ? ShaderTechnique::basic_with_texture : ShaderTechnique::basic_without_texture, 
                   *mat, img ? pinAlphaTest >= 0.f && !img->IsOpaque() : false, nMap, false, false);
                m_renderer->m_renderDevice->DrawMesh(m_renderer->m_renderDevice->m_basicShader, mat->m_bOpacityActive && !m_d.m_staticRendering, m_d.m_vPosition, m_d.m_depthBias, 
-                  m_meshBuffer, RenderDevice::TRIANGLELIST, 0, m_groupdRendering ? m_numGroupIndices : (uint32_t)m_mesh.NumIndices());
+                  meshBuffer, RenderDevice::TRIANGLELIST, 0, indexCount);
                is_reflection_only_pass = true;
             }
             if (is_reflection_only_pass)
@@ -1170,7 +1256,7 @@ void Primitive::Render(const unsigned int renderMask)
             is_reflection_only_pass // The reflection pass is an additive (so transparent) pass to be drawn after the opaque one
          || refractions // Refractions must be rendered back to front since they rely on what is behind
          || (mat->m_bOpacityActive && !m_d.m_staticRendering /* && !m_renderer->m_renderDevice->GetRenderState().IsOpaque() */), // We can not use the real render state opaque state since Blood Machine and other tables use depth masks
-         m_d.m_vPosition, m_d.m_depthBias, m_meshBuffer, RenderDevice::TRIANGLELIST, 0, m_groupdRendering ? m_numGroupIndices : (uint32_t)m_mesh.NumIndices());
+         m_d.m_vPosition, m_d.m_depthBias, meshBuffer, RenderDevice::TRIANGLELIST, 0, indexCount);
    }
 
    // Draw the front of the primitive if backface enabled
@@ -1178,8 +1264,8 @@ void Primitive::Render(const unsigned int renderMask)
    {
       m_renderer->m_renderDevice->SetRenderState(RenderState::CULLMODE, cullMode);
       m_renderer->m_renderDevice->DrawMesh(m_renderer->m_renderDevice->m_basicShader, mat->m_bOpacityActive, m_d.m_vPosition, m_d.m_depthBias, 
-         m_meshBuffer, RenderDevice::TRIANGLELIST, 0,
-         m_groupdRendering ? m_numGroupIndices : (uint32_t)m_mesh.NumIndices());
+         meshBuffer, RenderDevice::TRIANGLELIST, 0,
+         indexCount);
    }
 
    // Restore state

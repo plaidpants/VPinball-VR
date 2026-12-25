@@ -4,9 +4,17 @@ on:
   push:
     branches: [ quest-playable ]
   workflow_dispatch:
+  workflow_call: # From quest-release.yml: signed with the private key, and without the test tools
+    inputs:
+      release_version: { type: string, required: true }
+      app_name: { type: string, required: true }
+      app_id: { type: string, required: true }
+    secrets:
+      RELEASE_KEYSTORE_BASE64: { required: true }
+      RELEASE_KEYSTORE_PASSWORD: { required: true }
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: quest-apk-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -66,7 +74,7 @@ jobs:
           key: quest-external-${{ env.EXT_HASH }}
       - name: Build libvpinball
         run: |
-          cmake -DPLATFORM=android -DARCH=arm64-v8a -DCMAKE_BUILD_TYPE=Release -DENABLE_XR=ON -B build/android-arm64-v8a
+          cmake -DPLATFORM=android -DARCH=arm64-v8a -DCMAKE_BUILD_TYPE=Release -DENABLE_XR=ON -DQUEST_RELEASE=${{ inputs.release_version && 'ON' || 'OFF' }} -B build/android-arm64-v8a
           cmake --build build/android-arm64-v8a -- -j$(nproc)
       - name: Build VR menu library
         run: bash standalone/android/vrshell/build.sh
@@ -77,8 +85,22 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: vpinball
           ANDROID_KEY_ALIAS: vpinball
           ANDROID_KEY_PASSWORD: vpinball
+          RELEASE_VERSION: ${{ inputs.release_version }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          APP_NAME: ${{ inputs.app_name }}
+          APP_ID: ${{ inputs.app_id }}
         run: |
           cd standalone/android
+          if [[ -n "$RELEASE_VERSION" ]]; then
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/release.jks"
+            export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/release.jks" ANDROID_KEYSTORE_PASSWORD="$RELEASE_KEYSTORE_PASSWORD" ANDROID_KEY_ALIAS=release ANDROID_KEY_PASSWORD="$RELEASE_KEYSTORE_PASSWORD"
+            trap 'rm -f "$RUNNER_TEMP/release.jks"' EXIT
+            ./gradlew assembleVrRelease -PversionName="$VERSION_FULL" -Psha_short="$SHA_SHORT" -PvrVersionName="$RELEASE_VERSION" -PvrAppId="$APP_ID" -PvrAppName="$APP_NAME"
+            mkdir -p "$GITHUB_WORKSPACE/apk"
+            cp app/build/outputs/apk/vr/release/*.apk "$GITHUB_WORKSPACE/apk/${APP_NAME// /-}-$RELEASE_VERSION.apk"
+            exit 0
+          fi
           ./gradlew assembleVrRelease \
             -PversionName="$VERSION_FULL" \
             -Psha_short="$SHA_SHORT" \
@@ -104,7 +126,7 @@ jobs:
           exit $MISSING
       - uses: actions/upload-artifact@v7
         with:
-          name: VPinball-Playable-${{ env.REVISION }}
+          name: ${{ inputs.release_version && 'release-apk' || format('VPinball-Playable-{0}', env.REVISION) }}
           path: apk/*.apk
           archive: false
           if-no-files-found: error

@@ -304,7 +304,7 @@ void GraphicSettingsPage::BuildPage()
          m_notificationId = m_player->m_liveUI->PushNotification(message, 3000, m_notificationId);
       }));
 
-   #if defined(ENABLE_XR) && defined(__ANDROID__)
+   #if defined(ENABLE_XR) && defined(__ANDROID__) && !defined(QUEST_RELEASE)
    if (m_player->IsVR())
    {
       AddItem(std::make_unique<InGameUIItem>("Run the display tests"s, "Shows a list of tests for a few seconds each, once the menu is closed.\nThey are used to find what causes display defects."s,

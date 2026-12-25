@@ -101,6 +101,7 @@ android {
             // Optional display version (e.g. -PvrVersionName="Beta 0.40"), versionCode is unchanged
             project.findProperty("vrVersionName")?.let { versionName = it.toString() }
             // Optional suffix to install a test build next to the released app (e.g. -PvrIdSuffix=".playable" -PvrAppName="VPinball Playable")
+            project.findProperty("vrAppId")?.let { applicationId = it.toString() } // Public builds of a fork
             project.findProperty("vrIdSuffix")?.let { applicationIdSuffix = it.toString() }
             manifestPlaceholders["appLabel"] = project.findProperty("vrAppName")?.toString() ?: "@string/app_name"
         }

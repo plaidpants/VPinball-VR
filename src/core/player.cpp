@@ -3004,7 +3004,7 @@ void Player::BuildDesktopBackdropBackglass()
          << ", right part " << layout.rightX << ".." << (layout.rightX + layout.rightW) << ", rows " << layout.top << ".." << layout.bottom
          << (layout.overlap ? ", overlapping" : ", no overlap") << " (match " << layout.score << "), right part at " << layout.shiftX << ',' << layout.shiftY << " scale " << layout.scaleX
          << ", aspect " << layout.aspect << (layout.isRoom ? ", room" : "") << ", " << windows.size() << " reels";
-   #ifdef __ANDROID__
+   #if defined(__ANDROID__) && !defined(QUEST_RELEASE)
    // Small previews of the source and of the result, to be able to check from the log how the art of a table is handled
    for (const auto &[label, preview] : { std::make_pair("source", source->GetPreview(480)), std::make_pair("result", picture->GetPreview(360)) })
    {

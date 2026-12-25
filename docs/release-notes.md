@@ -1,0 +1,30 @@
+**Free Play Pinball** runs Visual Pinball X tables directly on Meta Quest headsets, without a PC. Free, open source and unofficial.
+
+This is a **beta**, only tested on a Quest 3S. Quest 3 and PICO headsets are not tested yet: reports are welcome.
+
+## Install
+
+1. Download the `.apk` file below
+2. Install it with [SideQuest](https://sidequestvr.com) or `adb install -r <file>.apk` (developer mode must be enabled on the headset)
+3. Start it from *Library > Unknown Sources*
+
+It is installed next to other versions of Visual Pinball and does not share their tables.
+
+## Add tables
+
+**No table nor ROM is included.** Add your own `.vpx` or `.vpxz` files with the **+** button. The table downloader can also use a list for which you enter the link. Only use tables and ROMs you have the right to use.
+
+## Known limits
+
+- Large or very detailed tables can run below the refresh rate of the headset: the resolution is lowered automatically to compensate
+- Some table scripts do not work in the standalone version of Visual Pinball
+- Backglasses rebuilt from the desktop picture of a table do not always look right
+- If lights are too bright, lower *Bloom Strength* and *Maximum Light* in the graphic settings
+
+## Problems
+
+Please [report them here](https://github.com/plaidpants/VPinball-VR/issues), with the headset and the name and version of the table, not to the Visual Pinball team nor to Sgt.Bilko.
+
+## Credits and license
+
+Based on [Visual Pinball X](https://github.com/vpinball/vpinball) by the Visual Pinball development team, and on the [VR port by Sgt.Bilko](https://github.com/SgtBilko76/VPinball-VR). See [LICENSE](https://github.com/plaidpants/VPinball-VR/blob/quest-playable/LICENSE): not to be sold nor used commercially. The source code of this release is attached below.

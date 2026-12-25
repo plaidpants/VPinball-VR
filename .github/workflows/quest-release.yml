@@ -66,6 +66,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: docs/release-notes.md
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v7
         with:
           path: apk
@@ -77,4 +81,4 @@ jobs:
         run: |
           APK=$(find apk -type f | head -1)
           sha256sum "$APK"
-          gh release create "v$VERSION-quest" "$APK" --target "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" --draft --prerelease --title "$APP_NAME $VERSION" --notes "Draft: release notes to be written before publishing."
+          gh release create "v$VERSION-quest" "$APK" --target "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" --draft --prerelease --title "$APP_NAME $VERSION" --notes-file docs/release-notes.md

@@ -276,7 +276,6 @@ PropBool(PlayerVR, AutoResolution, "Automatic Resolution"s, "Adjust the resoluti
 PropEnum(PlayerVR, FastShading, "Fast Shading"s, "Use table shaders optimized for the headset. They are made to look the same as the default ones.\n'Compare' switches between both every 5 seconds and writes the measured GPU times to the log"s, int, 1, "Off"s, "On"s, "Compare (test)"s);
 PropEnum(PlayerVR, HalfReflections, "Half Resolution Reflections"s, "Draw the playfield reflections at half resolution: faster but slightly softer.\n'Compare' switches between both every 5 seconds and writes the measured GPU times to the log"s, int, 1, "Off"s, "On"s, "Compare (test)"s);
 PropEnum(PlayerVR, SimplifiedParts, "Simplified Parts"s, "Draw parts with fewer triangles where it can not be seen: much faster on detailed tables.\n'Compare' switches between both every 5 seconds and writes the measured GPU times to the log"s, int, 1, "Off"s, "On"s, "Compare (test)"s);
-PropEnum(PlayerVR, Foveation, "Foveated Rendering"s, "Draw the sides of the view with less detail, where the lenses are blurry anyway: faster, but may shimmer at the edges.\n'Compare' switches it on and off every 5 seconds and writes the measured GPU times to the log"s, int, 0, "Off"s, "On"s, "Strong"s, "Compare (test)"s);
 PropBool(PlayerVR, LockFeetToGround, "Lock Feet to Ground"s, "Lock cabinet feet to ground. This usually feels more natural (avoid floating cabinet) but may be deactivated for example for playing mini flipper seated at a desk."s, true);
 
 // Physics override profiles

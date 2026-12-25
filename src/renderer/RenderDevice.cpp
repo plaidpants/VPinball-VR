@@ -30,9 +30,6 @@
 #include "RenderCommand.h"
 #include "Shader.h"
 #include "VRDevice.h"
-#ifdef ENABLE_BGFX
-#include "VRFoveation.h"
-#endif
 #include "renderer/AreaTex.h"
 #include "renderer/SearchTex.h"
 
@@ -2022,40 +2019,6 @@ RenderDevice::RenderDevice(
    m_renderFrame = std::make_unique<RenderFrame>(this);
 }
 
-#if defined(ENABLE_BGFX) && defined(__ANDROID__)
-bgfx::TextureHandle RenderDevice::GetDensityMap(const int width, const int height, const bool strong)
-{
-   const auto getKey = [](const int w, const int h, const bool s) { return (static_cast<uint64_t>(w) << 32) | (static_cast<uint64_t>(h) << 1) | (s ? 1u : 0u); };
-   const auto create = [this, &getKey](const int w, const int h, const bool s)
-   {
-      const uint64_t key = getKey(w, h, s);
-      if (m_densityMaps.contains(key))
-         return;
-      const VRFoveation::Map map = VRFoveation::BuildMap(w, h, VRFoveation::GetTexelSize(0), VRFoveation::GetTexelSize(1), VRFoveation::m_eyes, s);
-      const bgfx::TextureHandle texture = bgfx::createTexture2D(static_cast<uint16_t>(map.width), static_cast<uint16_t>(map.height), false, 1, bgfx::TextureFormat::RG8, 0,
-         bgfx::copy(map.density.data(), static_cast<uint32_t>(map.density.size())));
-      if (bgfx::isValid(texture))
-      {
-         bgfx::vpxSetDensityMapTexture(texture, true);
-         bgfx::setName(texture, "DensityMap");
-      }
-      m_densityMaps[key] = texture;
-      PLOGI << std::format("Foveated rendering: {} map {}x{} for {}x{}, {:.0f}% of the pixels shaded", s ? "strong" : "normal", map.width, map.height, w, h, 100.f * VRFoveation::GetShadedPart(map));
-   };
-   for (const bool s : { false, true })
-   {
-      create(width, height, s);
-      for (int i = 6; i <= 10; i++)
-      {
-         int w, h;
-         g_pplayer->m_renderer->GetScaledSize(static_cast<float>(i) * 0.1f, w, h);
-         create(w, h, s);
-      }
-   }
-   return m_densityMaps[getKey(width, height, strong)];
-}
-#endif
-
 RenderDevice::~RenderDevice()
 {
    #if defined(ENABLE_BGFX)
@@ -2125,12 +2088,6 @@ RenderDevice::~RenderDevice()
 
    if (bgfx::isValid(m_srgbMipmapProgram))
       bgfx::destroy(m_srgbMipmapProgram);
-
-   #ifdef __ANDROID__
-   for (const auto& [key, texture] : m_densityMaps)
-      bgfx::destroy(texture);
-   m_densityMaps.clear();
-   #endif
 
    // Shutdown BGFX once all native resources have been cleaned up
    m_rendererInitialized.release();

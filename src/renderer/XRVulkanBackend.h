@@ -3,7 +3,6 @@
 #pragma once
 
 #include "XRGraphicBackend.h"
-#include "VRFoveation.h"
 
 #ifdef XR_USE_GRAPHICS_API_VULKAN
 
@@ -99,18 +98,6 @@ public:
       std::vector<const char*> instanceExtensions;
       instanceExtensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
       instanceExtensions.push_back(VK_EXT_DEBUG_REPORT_EXTENSION_NAME);
-      // Needed to query the foveated rendering support
-      bool hasProperties2 = false;
-      if (const auto enumerateExtensions = (PFN_vkEnumerateInstanceExtensionProperties)m_vulkan._vkGetInstanceProcAddr(nullptr, "vkEnumerateInstanceExtensionProperties"); enumerateExtensions)
-      {
-         uint32_t count = 0;
-         enumerateExtensions(nullptr, &count, nullptr);
-         std::vector<VkExtensionProperties> properties(count);
-         enumerateExtensions(nullptr, &count, properties.data());
-         hasProperties2 = HasExtension(properties, VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME);
-         if (hasProperties2)
-            instanceExtensions.push_back(VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME);
-      }
       // For the time being, we are not creating any additional swapchain when using the Vulkan backend (so no preview window)
       if (false)
       {
@@ -235,10 +222,7 @@ public:
       std::vector<const char*> deviceExtensions;
       deviceExtensions.push_back(VK_KHR_MAINTENANCE1_EXTENSION_NAME);
       deviceExtensions.push_back(VK_EXT_SHADER_VIEWPORT_INDEX_LAYER_EXTENSION_NAME);
-      VkPhysicalDeviceFragmentDensityMapFeaturesEXT densityMapFeatures { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_DENSITY_MAP_FEATURES_EXT };
-      const bool foveation = hasProperties2 && QueryDensityMapSupport(densityMapFeatures);
-      if (foveation)
-         deviceExtensions.push_back(VK_EXT_FRAGMENT_DENSITY_MAP_EXTENSION_NAME);
+      //deviceExtensions.push_back(VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME);
       //deviceExtensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME); // For preview swapchain
       PLOGI << "Requested device extensions: ";
       for (auto ext : deviceExtensions)
@@ -250,8 +234,6 @@ public:
       deviceInfo.enabledExtensionCount = static_cast<uint32_t>(deviceExtensions.size());
       deviceInfo.ppEnabledExtensionNames = deviceExtensions.data();
       deviceInfo.pEnabledFeatures = &deviceFeatures;
-      if (foveation)
-         deviceInfo.pNext = &densityMapFeatures;
 
       XrVulkanDeviceCreateInfoKHR deviceCreateInfo { XR_TYPE_VULKAN_DEVICE_CREATE_INFO_KHR };
       deviceCreateInfo.systemId = m_systemID;
@@ -268,9 +250,6 @@ public:
          PLOGE << "Failed to create Vulkan device: " << result << ", " << vulkanResult;
          return;
       }
-#ifdef __ANDROID__ // Needs a patched BGFX
-      VRFoveation::m_supported = foveation;
-#endif
 
       m_graphicsBinding = { XR_TYPE_GRAPHICS_BINDING_VULKAN_KHR };
       m_graphicsBinding.instance = m_instance;
@@ -352,50 +331,6 @@ public:
    const std::vector<int64_t> GetSupportedDepthSwapchainFormats() override { return { VK_FORMAT_D32_SFLOAT, VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D16_UNORM }; }
 
 private:
-   static bool HasExtension(const std::vector<VkExtensionProperties>& properties, const char* name)
-   {
-      return std::ranges::any_of(properties, [name](const VkExtensionProperties& p) { return strcmp(p.extensionName, name) == 0; });
-   }
-
-   // Foveated rendering uses a fragment density map with regular images. Fills the features to enable on the device.
-   bool QueryDensityMapSupport(VkPhysicalDeviceFragmentDensityMapFeaturesEXT& enabled) const
-   {
-      const auto enumerateExtensions = (PFN_vkEnumerateDeviceExtensionProperties)m_vulkan._vkGetInstanceProcAddr(m_instance, "vkEnumerateDeviceExtensionProperties");
-      const auto getFeatures = (PFN_vkGetPhysicalDeviceFeatures2KHR)m_vulkan._vkGetInstanceProcAddr(m_instance, "vkGetPhysicalDeviceFeatures2KHR");
-      const auto getProperties = (PFN_vkGetPhysicalDeviceProperties2KHR)m_vulkan._vkGetInstanceProcAddr(m_instance, "vkGetPhysicalDeviceProperties2KHR");
-      if (enumerateExtensions == nullptr || getFeatures == nullptr || getProperties == nullptr)
-         return false;
-      uint32_t count = 0;
-      enumerateExtensions(m_physicalDevice, nullptr, &count, nullptr);
-      std::vector<VkExtensionProperties> extensions(count);
-      enumerateExtensions(m_physicalDevice, nullptr, &count, extensions.data());
-      PLOGI << "Foveation extensions: density map " << HasExtension(extensions, VK_EXT_FRAGMENT_DENSITY_MAP_EXTENSION_NAME) << ", density map 2 " << HasExtension(extensions, "VK_EXT_fragment_density_map2")
-            << ", density map layered " << HasExtension(extensions, "VK_VALVE_fragment_density_map_layered") << ", shading rate " << HasExtension(extensions, "VK_KHR_fragment_shading_rate");
-      if (!HasExtension(extensions, VK_EXT_FRAGMENT_DENSITY_MAP_EXTENSION_NAME))
-         return false;
-
-      VkPhysicalDeviceFragmentDensityMapFeaturesEXT supported { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_DENSITY_MAP_FEATURES_EXT };
-      VkPhysicalDeviceFeatures2 features { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
-      features.pNext = &supported;
-      getFeatures(m_physicalDevice, &features);
-      VkPhysicalDeviceFragmentDensityMapPropertiesEXT densityProperties { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_DENSITY_MAP_PROPERTIES_EXT };
-      VkPhysicalDeviceProperties2 properties { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2 };
-      properties.pNext = &densityProperties;
-      getProperties(m_physicalDevice, &properties);
-      const VkExtent2D &minSize = densityProperties.minFragmentDensityTexelSize, &maxSize = densityProperties.maxFragmentDensityTexelSize;
-      PLOGI << "Density map: supported " << supported.fragmentDensityMap << ", dynamic " << supported.fragmentDensityMapDynamic << ", regular images " << supported.fragmentDensityMapNonSubsampledImages
-            << ", texel size " << minSize.width << 'x' << minSize.height << " to " << maxSize.width << 'x' << maxSize.height;
-      if (!supported.fragmentDensityMap || !supported.fragmentDensityMapNonSubsampledImages || minSize.width == 0 || minSize.height == 0)
-         return false;
-      VRFoveation::m_minTexelSize[0] = minSize.width;
-      VRFoveation::m_minTexelSize[1] = minSize.height;
-      VRFoveation::m_maxTexelSize[0] = maxSize.width;
-      VRFoveation::m_maxTexelSize[1] = maxSize.height;
-      enabled.fragmentDensityMap = VK_TRUE;
-      enabled.fragmentDensityMapNonSubsampledImages = VK_TRUE;
-      return true;
-   }
-
    const LibVulkan& m_vulkan = LibVulkan::GetInstance();
    XrInstance m_xrInstance;
    XrSystemId m_systemID;

@@ -17,7 +17,6 @@
 #include "RenderPass.h"
 #include "Window.h"
 
-#include <map>
 #include <unordered_map>
 #include <SDL3/SDL.h>
 
@@ -379,16 +378,6 @@ private:
    std::mutex m_pendingTextureUploadsMutex;
    int m_passProfilingFrames = 0;
    std::unordered_map<bgfx::ViewId, string> m_profiledPasses;
-
-#ifdef __ANDROID__
-   // Density maps for foveated rendering. They are all created together (and kept), as the GPU driver reads them on the CPU side when a pass
-   // is recorded, so they must have been uploaded before they are used.
-public:
-   bgfx::TextureHandle GetDensityMap(int width, int height, bool strong);
-
-private:
-   std::map<uint64_t, bgfx::TextureHandle> m_densityMaps;
-#endif
    std::unique_ptr<ShaderState> m_uniformState = nullptr;
 
    class tBGFXCallback : public bgfx::CallbackI

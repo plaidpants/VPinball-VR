@@ -49,14 +49,13 @@ jobs:
           echo "VERSION_FULL=$(field VP_VERSION_MAJOR).$(field VP_VERSION_MINOR).$(field VP_VERSION_REV).$REVISION" >> "$GITHUB_ENV"
           perl -i -pe"s/9999/$REVISION/g" src/core/git_version.h
           perl -i -pe"s/unknown/$SHA_SHORT/g" src/core/git_version.h
-          echo "EXT_HASH=$(cat platforms/config.sh platforms/android-arm64-v8a/external.sh platforms/android-arm64-v8a/bgfx-density-map.patch | sha256sum | cut -c1-12)" >> "$GITHUB_ENV"
+          echo "EXT_HASH=$(cat platforms/config.sh platforms/android-arm64-v8a/external.sh | sha256sum | cut -c1-12)" >> "$GITHUB_ENV"
       - name: Restore external libraries
         id: cache
         uses: actions/cache/restore@v5
         with:
           path: external
           key: quest-external-${{ env.EXT_HASH }}
-          restore-keys: quest-external- # Only the libraries whose version changed are rebuilt
       - name: Build external libraries
         run: BUILD_TYPE=Release ./platforms/android-arm64-v8a/external.sh
       - if: steps.cache.outputs.cache-hit != 'true'

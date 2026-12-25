@@ -13,7 +13,10 @@ for array, source, kind, defines in (
         ('fs_pp_tonemap_filmic_fxaa_st_spv', 'fs_pp_tonemap.sc', 'fragment', ';FXAA;FILMIC;NOAO;FILTER;RGB'),
         ('fs_pp_tonemap_neutral_fxaa_st_spv', 'fs_pp_tonemap.sc', 'fragment', ';FXAA;NEUTRAL;NOAO;FILTER;RGB'),
         ('fs_pp_tonemap_agx_fxaa_st_spv', 'fs_pp_tonemap.sc', 'fragment', ';FXAA;AGX;NOAO;FILTER;RGB'),
-        ('fs_pp_tonemap_agx_punchy_fxaa_st_spv', 'fs_pp_tonemap.sc', 'fragment', ';FXAA;AGX_PUNCHY;NOAO;FILTER;RGB')):
+        ('fs_pp_tonemap_agx_punchy_fxaa_st_spv', 'fs_pp_tonemap.sc', 'fragment', ';FXAA;AGX_PUNCHY;NOAO;FILTER;RGB'),
+        # The regular variants, with color grading in the right color space (bgfx_tonemap.h, for all backends, could not be rebuilt)
+        *((f'fs_pp_tonemap_{tm}_{ao}_{flt}_graded_st_spv'.lower(), 'fs_pp_tonemap.sc', 'fragment', f';{tm};{ao};{flt};RGB')
+            for tm in ('REINHARD', 'FILMIC', 'NEUTRAL', 'AGX', 'AGX_PUNCHY') for ao in ('NOAO', 'AO') for flt in ('FILTER', 'NOFILTER'))):
     with tempfile.TemporaryDirectory() as tmp:
         header = os.path.join(tmp, 'o.h')
         subprocess.run([shaderc, '-f', source, '--platform', 'linux', '-p', 'spirv', '--bin2c', array, '--type', kind,

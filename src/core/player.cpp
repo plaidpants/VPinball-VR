@@ -2912,6 +2912,7 @@ void Player::BuildDesktopBackdropBackglass()
                const float x = reel.m_v1.x + spacing + static_cast<float>(i) * (width + spacing), y = reel.m_v1.y + spacing;
                windows.push_back({ x, y, x + width, y + height });
             }
+            PLOGI << std::format("VR backglass: reel '{}' {} x {:.0f}x{:.0f} at {:.0f},{:.0f}, image '{}'{}", part->GetName(), reel.m_reelcount, width, height, reel.m_v1.x, reel.m_v1.y, reel.m_szImage, reel.m_visible ? "" : ", hidden");
          }
 
    Texture *const backdrop = m_ptable->GetImage(m_ptable->m_BG_image[BG_DESKTOP]);
@@ -3218,6 +3219,8 @@ int MSGPIAPI Player::RenderDesktopBackdrop(VPXRenderContext2D *ctx, void *contex
             if (layout.IsOutside(x * sx) || y * sy >= static_cast<float>(layout.bottom))
                return; // Not on the art
             const BackdropComposer::Rect r = layout.ToPanel({ x * sx, y * sy, (x + w) * sx, (y + h) * sy });
+            if (r.x0 < -0.01f || r.y0 < -0.01f || r.x1 > 1.01f || r.y1 > 1.01f)
+               return; // Out of the glass
             Renderer::DrawTableImage(ctx, image, u0, v0, u1, v1, r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0, backglassLight);
             rendered = true;
          });

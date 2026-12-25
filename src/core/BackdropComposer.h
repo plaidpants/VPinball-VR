@@ -191,7 +191,195 @@ inline bool IsEmptyLine(const Image& img, const bool isColumn, const int index)
    return sum2 / n - mean * mean < 36.; // Standard deviation under 6
 }
 
+// Some backdrops show a room instead of a backglass: a wall, with a wooden floor under it. Returns the first row of the floor, or the height of the image without one.
+inline int FindFloor(const Image& img)
+{
+   // Share of the pixels of each row with the color of wood
+   const int w = img.width, h = img.height, step = std::max(1, w / 240);
+   std::vector<float> wood(h);
+   for (int y = 0; y < h; y++)
+   {
+      int count = 0, total = 0;
+      for (int x = 0; x < w; x += step, total++)
+      {
+         const uint8_t* const p = img.At(x, y);
+         const int r = p[0], g = p[1], b = p[2];
+         count += g >= b && (r - b) * 4 > r && (r - g) * 6 > r && (r - g) * 10 < r * 7 && (img.bpp == 3 || p[3] > 24) ? 1 : 0;
+      }
+      wood[y] = static_cast<float>(count) / static_cast<float>(total);
+   }
+   // From the bottom, as long as the rows are made of wood (a few pixels of a reflection or of a dark gap between boards are allowed)
+   const int smooth = std::max(1, h / 25); // Rows between the boards may have another color
+   int floor = h;
+   float sum = 0.f;
+   for (int y = h - 1; y >= 0; y--)
+   {
+      sum += wood[y];
+      if (y + smooth < h)
+         sum -= wood[y + smooth];
+      if (y + smooth <= h && sum < 0.75f * static_cast<float>(smooth))
+         break;
+      if (wood[y] > 0.7f)
+         floor = y;
+   }
+   if (h - floor < h / 6 || floor < h / 4) // Too small to be a floor, or a picture with warm colors
+      return h;
+   // The wall must be something else
+   float above = 0.f;
+   const int from = std::max(0, floor - h / 8);
+   for (int y = from; y < floor; y++)
+      above += wood[y];
+   return above < 0.5f * static_cast<float>(floor - from) ? floor : h;
+}
+
+// Look for the picture of the backglass hung on the wall of a room: a filled rectangle with many colors, on a wall without. Returns an empty area if there is none.
+inline Rect FindPictureOnWall(const Image& img)
+{
+   const int n = std::max(1, img.width / 80);
+   const int mw = img.width / n, mh = img.height / n;
+   std::vector<uint8_t> hue(static_cast<size_t>(mw) * mh); // 0 without color, or 1 + hue
+   constexpr int nHues = 12;
+   size_t nColored = 0;
+   for (int y = 0; y < mh; y++)
+      for (int x = 0; x < mw; x++)
+      {
+         int count = 0, total = 0, rgb[3] = {};
+         for (int j = 0; j < n; j += std::max(1, n / 5))
+            for (int i = 0; i < n; i += std::max(1, n / 5), total++)
+            {
+               const uint8_t* const p = img.At(x * n + i, y * n + j);
+               const int hi = std::max({ p[0], p[1], p[2] }), lo = std::min({ p[0], p[1], p[2] });
+               if (hi > 70 && ((hi - lo) * 20 > hi * 9 || (p[2] >= p[0] && (hi - lo) * 5 > hi))) // Walls have dull and mostly warm colors
+               {
+                  count++;
+                  for (int c = 0; c < 3; c++)
+                     rgb[c] += p[c];
+               }
+            }
+         if (count * 4 < total)
+            continue;
+         const int hi = std::max({ rgb[0], rgb[1], rgb[2] }), lo = std::min({ rgb[0], rgb[1], rgb[2] });
+         const float range = static_cast<float>(std::max(1, hi - lo));
+         float h = hi == rgb[0] ? static_cast<float>(rgb[1] - rgb[2]) / range : hi == rgb[1] ? 2.f + static_cast<float>(rgb[2] - rgb[0]) / range : 4.f + static_cast<float>(rgb[0] - rgb[1]) / range;
+         if (h < 0.f)
+            h += 6.f;
+         hue[static_cast<size_t>(y) * mw + x] = static_cast<uint8_t>(1 + std::min(nHues - 1, static_cast<int>(h * nHues / 6.f)));
+         nColored++;
+      }
+   Rect best { 0.f, 0.f, 0.f, 0.f };
+   if (nColored * 2 > hue.size()) // Not a wall with something on it
+      return best;
+
+   // Groups of colored blocks
+   std::vector<uint8_t> seen(hue.size());
+   std::vector<int> stack;
+   int bestHues = 3;
+   for (int start = 0; start < static_cast<int>(hue.size()); start++)
+   {
+      if (seen[start] || hue[start] == 0)
+         continue;
+      int x0 = mw, x1 = 0, y0 = mh, y1 = 0, count = 0, perHue[nHues] = {};
+      std::vector<int> columns(mw), rows(mh);
+      stack.assign(1, start);
+      seen[start] = 1;
+      while (!stack.empty())
+      {
+         const int i = stack.back(), x = i % mw, y = i / mw;
+         stack.pop_back();
+         x0 = std::min(x0, x);
+         x1 = std::max(x1, x + 1);
+         y0 = std::min(y0, y);
+         y1 = std::max(y1, y + 1);
+         count++;
+         columns[x]++;
+         rows[y]++;
+         perHue[hue[i] - 1]++;
+         for (int dy = -1; dy <= 1; dy++)
+            for (int dx = -1; dx <= 1; dx++)
+            {
+               const int nx = x + dx, ny = y + dy;
+               if (nx < 0 || ny < 0 || nx >= mw || ny >= mh)
+                  continue;
+               const int k = ny * mw + nx;
+               if (!seen[k] && hue[k])
+               {
+                  seen[k] = 1;
+                  stack.push_back(k);
+               }
+            }
+      }
+      // Ignore the few blocks of the wall linked to the picture
+      while (x0 < x1 && columns[x0] * 4 < y1 - y0)
+         x0++;
+      while (x1 > x0 && columns[x1 - 1] * 4 < y1 - y0)
+         x1--;
+      while (y0 < y1 && rows[y0] * 4 < x1 - x0)
+         y0++;
+      while (y1 > y0 && rows[y1 - 1] * 4 < x1 - x0)
+         y1--;
+      const int cw = x1 - x0, ch = y1 - y0;
+      if (cw < mw / 8 || ch < mh / 5 || cw * 10 < ch * 7 || cw * 10 > ch * 18 || count * 100 < cw * ch * 55)
+         continue;
+      int nUsed = 0;
+      for (const int c : perHue)
+         nUsed += c * 25 > count ? 1 : 0;
+      if (nUsed > bestHues)
+      {
+         bestHues = nUsed;
+         best = { static_cast<float>(x0 * n), static_cast<float>(y0 * n), static_cast<float>(x1 * n), static_cast<float>(y1 * n) };
+      }
+   }
+   return best;
+}
+
+inline Layout AnalyzeArt(const Image& img, int backdropHeight);
+
 inline Layout Analyze(const Image& img)
+{
+   const int floor = FindFloor(img);
+   if (floor >= img.height)
+      return AnalyzeArt(img, img.height);
+   const Image wall { img.data, img.width, floor, img.bpp };
+   Layout layout;
+   if (const Rect picture = FindPictureOnWall(wall); picture.x1 > picture.x0)
+   {
+      layout.width = img.width;
+      layout.leftX = static_cast<int>(picture.x0);
+      layout.leftW = static_cast<int>(picture.x1 - picture.x0);
+      layout.top = static_cast<int>(picture.y0);
+      layout.bottom = static_cast<int>(picture.y1);
+      layout.contentW = picture.x1 - picture.x0;
+      layout.contentH = picture.y1 - picture.y0;
+      layout.aspect = layout.contentW / layout.contentH;
+   }
+   else
+   {
+      layout = AnalyzeArt(wall, img.height);
+      // A wall is usually a lot wider than high: keep some of the floor to not have to squeeze it on the glass
+      constexpr float maxAspect = 1.5f;
+      if (layout.aspect > maxAspect)
+      {
+         const int rows = layout.bottom - layout.top;
+         const int bottom = std::min(img.height, layout.top + static_cast<int>(static_cast<float>(rows) * layout.aspect / maxAspect));
+         if (bottom > layout.bottom)
+         {
+            layout.aspect *= static_cast<float>(rows) / static_cast<float>(bottom - layout.top);
+            layout.bottom = bottom;
+            layout.contentH = static_cast<float>(bottom - layout.top);
+            if (!layout.emptyStart.empty())
+            {
+               layout.emptyStart.resize(bottom - layout.top, layout.leftX + layout.leftW);
+               layout.emptyEnd.resize(bottom - layout.top, layout.rightX);
+            }
+         }
+      }
+   }
+   layout.height = img.height;
+   return layout;
+}
+
+// The image may only be the upper part of the backdrop
+inline Layout AnalyzeArt(const Image& img, const int backdropHeight)
 {
    Layout layout;
    const int w = img.width, h = img.height;
@@ -541,7 +729,7 @@ inline Layout Analyze(const Image& img)
 
    // Backdrops are stretched to the screen, which is a 16:9 one for nearly all of the tables using these layouts
    constexpr float screenAspect = static_cast<float>(16. / 9.);
-   const float imageAspect = static_cast<float>(w) / static_cast<float>(h);
+   const float imageAspect = static_cast<float>(w) / static_cast<float>(backdropHeight);
    layout.aspect = layout.contentW / layout.contentH * (imageAspect < 1.7f && layout.rightW > 0 ? screenAspect / imageAspect : 1.f);
    return layout;
 }

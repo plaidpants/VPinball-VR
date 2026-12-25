@@ -1587,7 +1587,11 @@ void Shader::LoadGroupedPrograms(const bgfx::EmbeddedShader* embeddedShaders)
          const bgfx::ShaderHandle vsh = bgfx::createEmbeddedShader(embeddedShaders, bgfx::RendererType::Vulkan, "vs_postprocess_st");
          const bgfx::ShaderHandle fsh = bgfx::createShader(bgfx::makeRef(fsData, fsSize));
          if (bgfx::isValid(vsh) && bgfx::isValid(fsh))
+         {
+            if (bgfx::isValid(m_techniques[static_cast<unsigned int>(technique)])) // Replaces the variant of the shaders common to all backends
+               bgfx::destroy(m_techniques[static_cast<unsigned int>(technique)]);
             m_techniques[static_cast<unsigned int>(technique)] = bgfx::createProgram(vsh, fsh, true);
+         }
          if (!bgfx::isValid(m_techniques[static_cast<unsigned int>(technique)]))
          {
             PLOGE << "Failed to setup shader for technique " << GetTechniqueName(technique); // Not fatal: separate passes are used
@@ -1599,6 +1603,27 @@ void Shader::LoadGroupedPrograms(const bgfx::EmbeddedShader* embeddedShaders)
       load(ShaderTechnique::fb_nttonemap_fxaa, ShaderTechnique::fb_nttonemap, fs_pp_tonemap_neutral_fxaa_st_spv, sizeof(fs_pp_tonemap_neutral_fxaa_st_spv));
       load(ShaderTechnique::fb_agxtonemap_fxaa, ShaderTechnique::fb_agxtonemap, fs_pp_tonemap_agx_fxaa_st_spv, sizeof(fs_pp_tonemap_agx_fxaa_st_spv));
       load(ShaderTechnique::fb_agxptonemap_fxaa, ShaderTechnique::fb_agxptonemap, fs_pp_tonemap_agx_punchy_fxaa_st_spv, sizeof(fs_pp_tonemap_agx_punchy_fxaa_st_spv));
+      // Same as the default ones, but applying the color grade image in the right color space
+      load(ShaderTechnique::fb_rhtonemap, ShaderTechnique::fb_rhtonemap, fs_pp_tonemap_reinhard_noao_filter_graded_st_spv, sizeof(fs_pp_tonemap_reinhard_noao_filter_graded_st_spv));
+      load(ShaderTechnique::fb_rhtonemap_no_filter, ShaderTechnique::fb_rhtonemap_no_filter, fs_pp_tonemap_reinhard_noao_nofilter_graded_st_spv, sizeof(fs_pp_tonemap_reinhard_noao_nofilter_graded_st_spv));
+      load(ShaderTechnique::fb_rhtonemap_AO, ShaderTechnique::fb_rhtonemap_AO, fs_pp_tonemap_reinhard_ao_filter_graded_st_spv, sizeof(fs_pp_tonemap_reinhard_ao_filter_graded_st_spv));
+      load(ShaderTechnique::fb_rhtonemap_AO_no_filter, ShaderTechnique::fb_rhtonemap_AO_no_filter, fs_pp_tonemap_reinhard_ao_nofilter_graded_st_spv, sizeof(fs_pp_tonemap_reinhard_ao_nofilter_graded_st_spv));
+      load(ShaderTechnique::fb_fmtonemap, ShaderTechnique::fb_fmtonemap, fs_pp_tonemap_filmic_noao_filter_graded_st_spv, sizeof(fs_pp_tonemap_filmic_noao_filter_graded_st_spv));
+      load(ShaderTechnique::fb_fmtonemap_no_filter, ShaderTechnique::fb_fmtonemap_no_filter, fs_pp_tonemap_filmic_noao_nofilter_graded_st_spv, sizeof(fs_pp_tonemap_filmic_noao_nofilter_graded_st_spv));
+      load(ShaderTechnique::fb_fmtonemap_AO, ShaderTechnique::fb_fmtonemap_AO, fs_pp_tonemap_filmic_ao_filter_graded_st_spv, sizeof(fs_pp_tonemap_filmic_ao_filter_graded_st_spv));
+      load(ShaderTechnique::fb_fmtonemap_AO_no_filter, ShaderTechnique::fb_fmtonemap_AO_no_filter, fs_pp_tonemap_filmic_ao_nofilter_graded_st_spv, sizeof(fs_pp_tonemap_filmic_ao_nofilter_graded_st_spv));
+      load(ShaderTechnique::fb_nttonemap, ShaderTechnique::fb_nttonemap, fs_pp_tonemap_neutral_noao_filter_graded_st_spv, sizeof(fs_pp_tonemap_neutral_noao_filter_graded_st_spv));
+      load(ShaderTechnique::fb_nttonemap_no_filter, ShaderTechnique::fb_nttonemap_no_filter, fs_pp_tonemap_neutral_noao_nofilter_graded_st_spv, sizeof(fs_pp_tonemap_neutral_noao_nofilter_graded_st_spv));
+      load(ShaderTechnique::fb_nttonemap_AO, ShaderTechnique::fb_nttonemap_AO, fs_pp_tonemap_neutral_ao_filter_graded_st_spv, sizeof(fs_pp_tonemap_neutral_ao_filter_graded_st_spv));
+      load(ShaderTechnique::fb_nttonemap_AO_no_filter, ShaderTechnique::fb_nttonemap_AO_no_filter, fs_pp_tonemap_neutral_ao_nofilter_graded_st_spv, sizeof(fs_pp_tonemap_neutral_ao_nofilter_graded_st_spv));
+      load(ShaderTechnique::fb_agxtonemap, ShaderTechnique::fb_agxtonemap, fs_pp_tonemap_agx_noao_filter_graded_st_spv, sizeof(fs_pp_tonemap_agx_noao_filter_graded_st_spv));
+      load(ShaderTechnique::fb_agxtonemap_no_filter, ShaderTechnique::fb_agxtonemap_no_filter, fs_pp_tonemap_agx_noao_nofilter_graded_st_spv, sizeof(fs_pp_tonemap_agx_noao_nofilter_graded_st_spv));
+      load(ShaderTechnique::fb_agxtonemap_AO, ShaderTechnique::fb_agxtonemap_AO, fs_pp_tonemap_agx_ao_filter_graded_st_spv, sizeof(fs_pp_tonemap_agx_ao_filter_graded_st_spv));
+      load(ShaderTechnique::fb_agxtonemap_AO_no_filter, ShaderTechnique::fb_agxtonemap_AO_no_filter, fs_pp_tonemap_agx_ao_nofilter_graded_st_spv, sizeof(fs_pp_tonemap_agx_ao_nofilter_graded_st_spv));
+      load(ShaderTechnique::fb_agxptonemap, ShaderTechnique::fb_agxptonemap, fs_pp_tonemap_agx_punchy_noao_filter_graded_st_spv, sizeof(fs_pp_tonemap_agx_punchy_noao_filter_graded_st_spv));
+      load(ShaderTechnique::fb_agxptonemap_no_filter, ShaderTechnique::fb_agxptonemap_no_filter, fs_pp_tonemap_agx_punchy_noao_nofilter_graded_st_spv, sizeof(fs_pp_tonemap_agx_punchy_noao_nofilter_graded_st_spv));
+      load(ShaderTechnique::fb_agxptonemap_AO, ShaderTechnique::fb_agxptonemap_AO, fs_pp_tonemap_agx_punchy_ao_filter_graded_st_spv, sizeof(fs_pp_tonemap_agx_punchy_ao_filter_graded_st_spv));
+      load(ShaderTechnique::fb_agxptonemap_AO_no_filter, ShaderTechnique::fb_agxptonemap_AO_no_filter, fs_pp_tonemap_agx_punchy_ao_nofilter_graded_st_spv, sizeof(fs_pp_tonemap_agx_punchy_ao_nofilter_graded_st_spv));
    }
 #endif
 }

@@ -727,7 +727,38 @@ void RenderDevice::ProcessEyeCapture(const RenderTarget* vrRenderTarget)
             continue;
          for (size_t y = 0; y < m_eyeCaptureUsedHeight; y++)
             memcpy(static_cast<uint8_t*>(image->data()) + y * m_eyeCaptureUsedWidth * 4, m_eyeCaptures[eye].data.data() + y * m_eyeCaptureWidth * 4, static_cast<size_t>(m_eyeCaptureUsedWidth) * 4);
-         const string preview = image->GetPreview(560);
+         // Look for parts which were not drawn: they have the color of the background
+         const auto isEmpty = [&](const size_t x, const size_t y)
+         {
+            const uint8_t* const p = static_cast<const uint8_t*>(image->datac()) + (y * m_eyeCaptureUsedWidth + x) * 4;
+            return p[0] > 180 && p[2] > 180 && p[1] < 70;
+         };
+         size_t nEmpty = 0;
+         vector<unsigned int> rows(m_eyeCaptureUsedHeight), columns(m_eyeCaptureUsedWidth);
+         for (size_t y = 0; y < m_eyeCaptureUsedHeight; y++)
+            for (size_t x = 0; x < m_eyeCaptureUsedWidth; x++)
+               if (isEmpty(x, y))
+               {
+                  nEmpty++;
+                  rows[y]++;
+                  columns[x]++;
+               }
+         const auto list = [](const vector<unsigned int>& counts, const unsigned int threshold)
+         {
+            string text;
+            for (size_t i = 0; i < counts.size(); i++)
+               if (counts[i] >= threshold && (i == 0 || counts[i - 1] < threshold))
+               {
+                  size_t end = i;
+                  while (end + 1 < counts.size() && counts[end + 1] >= threshold)
+                     end++;
+                  text += std::format(" {}-{}", i, end);
+               }
+            return text;
+         };
+         PLOGI << std::format("SIZETEST {} {}x{} eye {}: {:.3f}% empty, rows{}, columns{}", m_eyeCaptureTest, m_eyeCaptureUsedWidth, m_eyeCaptureUsedHeight, eye,
+            100. * static_cast<double>(nEmpty) / (static_cast<double>(m_eyeCaptureUsedWidth) * m_eyeCaptureUsedHeight), list(rows, m_eyeCaptureUsedWidth / 5), list(columns, m_eyeCaptureUsedHeight / 5));
+         const string preview = image->GetPreview(320);
          constexpr size_t chunk = 900;
          const size_t count = (preview.length() + chunk - 1) / chunk;
          for (size_t i = 0; i < count; i++)

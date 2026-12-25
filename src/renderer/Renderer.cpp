@@ -139,8 +139,8 @@ Renderer::Renderer(PinTable* const table, VPX::Window* wnd, VideoSyncMode& syncM
    if (m_stereo3D == STEREO_VR)
       AAfactor = g_pplayer->m_vrDevice->StartAutoResolution(m_table->m_settings); // The AA factor selected by the user if disabled
    #endif
-   const int renderWidthAA = (int)((float)m_renderWidth * AAfactor);
-   const int renderHeightAA = (int)((float)m_renderHeight * AAfactor);
+   int renderWidthAA, renderHeightAA;
+   GetScaledSize(AAfactor, renderWidthAA, renderHeightAA);
 
    m_ancillaryRenderContext = VPXRenderContext2D {
       VPXWindowId::VPXWINDOW_Playfield, 0.f, 0.f, 0, 0.f, 0.f,
@@ -512,20 +512,39 @@ void Renderer::SetupRenderSizeUniforms()
       prev.z, 0.f);
 }
 
+void Renderer::GetScaledSize(const float scale, int& width, int& height) const
+{
+   width = (int)((float)m_renderWidth * scale);
+   height = (int)((float)m_renderHeight * scale);
+   #if defined(__ANDROID__) && defined(ENABLE_BGFX)
+   if (m_stereo3D == STEREO_VR)
+   {
+      if (const int test = m_renderDevice->m_displayTest; test != RenderDevice::TestNone)
+      {
+         width = RenderDevice::TestSizes[test - 1].first;
+         height = RenderDevice::TestSizes[test - 1].second;
+      }
+      else if (scale > 0.55f && scale < 1.f)
+      {
+         // At some sizes, the GPU of the Quest 3 & 3S leaves empty tiles in the second eye (black bar and lines) when there are many triangles, so only
+         // use sizes which are known to be right. 60% was 1008x1056 which is one of the wrong ones, while there is no defect with 1024x1152
+         const float step = 0.1f * roundf(scale * 10.f);
+         width = (int)((float)m_renderWidth * step + 0.5f);
+         height = (int)((float)m_renderHeight * step + 0.5f);
+         if (step < 0.65f)
+         {
+            width = min((width + 127) / 128 * 128, m_renderWidth);
+            height = min((height + 127) / 128 * 128, m_renderHeight);
+         }
+      }
+   }
+   #endif
+}
+
 bool Renderer::SetRenderScale(const float scale)
 {
-   int width = (int)((float)m_renderWidth * scale);
-   int height = (int)((float)m_renderHeight * scale);
-   if (m_renderDevice->m_displayTest == RenderDevice::TestAlignedSize)
-   { // Multiple of the size of the tiles used by the GPU
-      width = min((width + 95) / 96 * 96, m_renderWidth);
-      height = min((height + 31) / 32 * 32, m_renderHeight);
-   }
-   else if (m_renderDevice->m_displayTest == RenderDevice::TestAlignedSize128)
-   {
-      width = min((width + 127) / 128 * 128, m_renderWidth);
-      height = min((height + 127) / 128 * 128, m_renderHeight);
-   }
+   int width, height;
+   GetScaledSize(scale, width, height);
    if (width == GetBackBufferTexture()->GetWidth() && height == GetBackBufferTexture()->GetHeight())
       return false;
    assert(m_pOffscreenMSAABackBufferTexture == nullptr); // BGFX only, which resolves MSAA by itself
@@ -1665,7 +1684,7 @@ void Renderer::DrawBulbLightBuffer()
          RenderItem(renderable, true);
    m_render_mask &= ~Renderer::LIGHT_BUFFER;
 
-   bool hasLight = m_renderDevice->GetCurrentPass()->GetCommandCount() > 0 && m_renderDevice->m_displayTest != RenderDevice::TestNoTransmission;
+   bool hasLight = m_renderDevice->GetCurrentPass()->GetCommandCount() > 0;
    if (hasLight)
    { // Only apply blur if we have actually rendered some lights
       RenderPass* renderPass = m_renderDevice->GetCurrentPass();
@@ -2233,7 +2252,7 @@ void Renderer::UpdateAmbientOcclusion(RenderTarget* renderedRT)
 
 bool Renderer::IsBloomEnabled() const
 {
-   return !m_bloomOff && m_renderDevice->m_displayTest != RenderDevice::TestNoBloom && (m_table->m_bloom_strength > 0.0f) && (g_pplayer->GetInfoMode() <= IF_DYNAMIC_ONLY);
+   return !m_bloomOff && (m_table->m_bloom_strength > 0.0f) && (g_pplayer->GetInfoMode() <= IF_DYNAMIC_ONLY);
 }
 
 void Renderer::BlurBloomBuffer()
@@ -3105,9 +3124,7 @@ void Renderer::RenderFrame()
    if (m_stereo3D == STEREO_VR && (g_pplayer->m_vrDevice->IsAutoResolutionEnabled() || displayTest || displayTestEnded))
    {
       RenderTarget* const lastRender = GetBackBufferTexture();
-      float scale = g_pplayer->m_vrDevice->IsAutoResolutionEnabled() ? g_pplayer->m_vrDevice->GetAutoResolutionScale() : min(m_table->m_settings.GetPlayer_AAFactor(), 1.f);
-      if (displayTest) // Always tested at the lowest resolution, where the defects are the most visible
-         scale = m_renderDevice->m_displayTest == RenderDevice::TestLargerSize ? 0.7f : 0.6f;
+      const float scale = g_pplayer->m_vrDevice->IsAutoResolutionEnabled() ? g_pplayer->m_vrDevice->GetAutoResolutionScale() : min(m_table->m_settings.GetPlayer_AAFactor(), 1.f);
       if (SetRenderScale(scale))
          previousFrame = lastRender; // The previous frame was not rendered at the new resolution
    }
@@ -3177,7 +3194,7 @@ void Renderer::RenderFrame()
       if (g_pplayer->m_liveUI->IsEditorViewMode())
          m_renderDevice->Clear(clearType::TARGET | clearType::ZBUFFER, 0x000D0D0D);
       else
-         m_renderDevice->Clear(clearType::TARGET | clearType::ZBUFFER, m_renderDevice->m_displayTest == RenderDevice::TestBackground ? 0xFFFF00FF : 0x00000000);
+         m_renderDevice->Clear(clearType::TARGET | clearType::ZBUFFER, m_renderDevice->m_displayTest != RenderDevice::TestNone ? 0xFFFF00FF : 0x00000000);
       if (g_pplayer->m_liveUI->IsEditorBackdropViewMode())
          DrawBackground(); // Draw the desktop backdrop image behind the backdrop parts being edited
       #ifdef ENABLE_XR
@@ -3262,7 +3279,7 @@ void Renderer::RenderFrame()
    RenderAncillaryWindow(VPXWindowId::VPXWINDOW_ScoreView, g_pplayer->m_scoreViewOutput, renderedRT, g_pplayer->m_ancillaryWndRenderers[VPXWindowId::VPXWINDOW_ScoreView]);
    RenderAncillaryWindow(VPXWindowId::VPXWINDOW_Topper, g_pplayer->m_topperOutput, renderedRT, g_pplayer->m_ancillaryWndRenderers[VPXWindowId::VPXWINDOW_Topper]);
 
-   const bool hasAntialiasPass = m_FXAA != Disabled && m_renderDevice->m_displayTest != RenderDevice::TestNoAntialias;
+   const bool hasAntialiasPass = m_FXAA != Disabled;
    const bool hasSharpenPass = m_sharpen != 0;
    const bool hasUpscalerPass = m_renderWidth < GetBackBufferTexture()->GetWidth();
    // OpenXR directly renders to the XR render target view without any postprocess needs
@@ -3281,8 +3298,7 @@ void Renderer::RenderFrame()
    // Not used while the menu is opened, to keep its text sharp.
    m_renderDevice->m_outputArea = {};
    #ifdef __ANDROID__
-   if (m_stereo3D == STEREO_VR && !hasStereoPass && !hasUpscalerPass && m_renderWidth > GetBackBufferTexture()->GetWidth() && !g_pplayer->m_liveUI->m_inGameUI.IsVisible()
-      && m_renderDevice->m_displayTest != RenderDevice::TestFullOutput)
+   if (m_stereo3D == STEREO_VR && !hasStereoPass && !hasUpscalerPass && m_renderWidth > GetBackBufferTexture()->GetWidth() && !g_pplayer->m_liveUI->m_inGameUI.IsVisible())
    {
       hasEnlargePass = false;
       m_renderDevice->m_outputArea = { m_renderDevice->GetOutputBackBuffer(), GetBackBufferTexture()->GetWidth(), GetBackBufferTexture()->GetHeight() };

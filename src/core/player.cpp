@@ -2521,7 +2521,7 @@ void Player::FramePacingGameLoop()
 extern void PrecompSplineTonemap(const float displayMaxLum, float out[6]);
 
 #if defined(ENABLE_XR) && defined(__ANDROID__)
-// Goes through a list of tests, each one changing or disabling a step of the rendering and sending both images to the log.
+// Goes through a list of image sizes, sending both images to the log and checking if some parts are not drawn.
 // This allows to find what causes a display defect that can only be seen in the headset. Started from the settings, or by holding both grips
 void Player::UpdateDisplayTest()
 {
@@ -2545,23 +2545,22 @@ void Player::UpdateDisplayTest()
    const bool running = rd->m_displayTest != RenderDevice::TestNone;
    if (!running && !m_displayTestRequested)
       return;
-   if (running && !m_displayTestCaptured && now - m_displayTestTime > 2500)
+   if (running && !m_displayTestCaptured && now - m_displayTestTime > 2000)
    {
       m_displayTestCaptured = true;
-      rd->m_logDraws = rd->m_displayTest == RenderDevice::TestNormal;
       rd->m_eyeCaptureRequest = rd->m_displayTest.load();
    }
-   if (now - m_displayTestTime < (running ? 6000u : 1000u))
+   if (now - m_displayTestTime < (running ? 4000u : 1000u))
       return;
    m_displayTestRequested = false;
    m_displayTestCaptured = false;
    m_displayTestTime = now;
    const int test = (rd->m_displayTest + 1) % RenderDevice::TestCount;
    rd->m_displayTest = test;
-   static const string names[RenderDevice::TestCount] = { "Tests finished, back to normal"s, "Test 1: normal image"s, "Test 2: enlarged by the game"s, "Test 3: other resolution"s, "Test 4: rounded resolution (96)"s,
-      "Test 5: rounded resolution (128)"s, "Test 6: pink background"s, "Test 7: no light through plastics"s, "Test 8: no bloom"s, "Test 9: no antialiasing"s, "Test 10: full shaders"s };
-   m_displayTestNotification = m_liveUI->PushNotification(names[test], 4500, m_displayTestNotification);
-   PLOGI << "Display test: " << names[test];
+   const string name = test == RenderDevice::TestNone ? "Tests finished, back to normal"s
+                                                      : std::format("Test {} of {}: {} x {}", test, RenderDevice::TestCount - 1, RenderDevice::TestSizes[test - 1].first, RenderDevice::TestSizes[test - 1].second);
+   m_displayTestNotification = m_liveUI->PushNotification(name, 4500, m_displayTestNotification);
+   PLOGI << "Display test: " << name;
 }
 #endif
 

@@ -322,8 +322,12 @@ public:
       unsigned int faint = 0;
    } m_skippedParts, m_frameSkippedParts;
 
-   // Display tests, run while playing from the graphic settings page or by holding both grips: each one disables a rendering step, to find the one which causes a defect
-   enum DisplayTest { TestNone, TestNormal, TestFullOutput, TestLargerSize, TestAlignedSize, TestAlignedSize128, TestBackground, TestNoTransmission, TestNoBloom, TestNoAntialias, TestFullShaders, TestCount };
+   // Display tests, run while playing from the graphic settings page or by holding both grips: renders at different sizes over a pink background,
+   // and checks if some parts were left empty. The GPU of the Quest 3 & 3S does not draw some tiles of the second eye at some sizes when a table has many triangles
+   static constexpr int TestNone = 0;
+   static constexpr std::array<std::pair<int, int>, 12> TestSizes { { { 1008, 1056 }, { 1024, 1152 }, { 1176, 1232 }, { 1344, 1408 }, { 1512, 1584 }, { 1680, 1760 }, //
+      { 896, 1024 }, { 960, 1088 }, { 1152, 1152 }, { 1280, 1408 }, { 1408, 1536 }, { 1536, 1664 } } };
+   static constexpr int TestCount = static_cast<int>(TestSizes.size()) + 1;
    std::atomic<int> m_displayTest = TestNone;
    std::atomic<int> m_eyeCaptureRequest = TestNone;
    std::atomic<bool> m_logDraws = false; // Request logging the list of draw calls

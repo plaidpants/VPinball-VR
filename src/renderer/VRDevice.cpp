@@ -1690,7 +1690,7 @@ float VRDevice::StartAutoResolution(const Settings& tableSettings)
 void VRDevice::UpdateLiveSwitches(const float elapsed, const float gpuMs, const bool isPlaying)
 {
    if (m_fastShadingMode != SwitchCompare)
-      Shader::m_useFastPrograms = m_fastShadingMode == SwitchOn && g_pplayer->m_renderer->m_renderDevice->m_displayTest != RenderDevice::TestFullShaders;
+      Shader::m_useFastPrograms = m_fastShadingMode == SwitchOn;
    if (m_halfReflectionsMode != SwitchCompare)
       RenderProbe::m_halfResolutionReflections = m_halfReflectionsMode == SwitchOn;
 

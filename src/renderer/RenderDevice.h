@@ -323,7 +323,7 @@ public:
    } m_skippedParts, m_frameSkippedParts;
 
    // Display tests, selected while playing by holding both grips: each one disables a rendering step, to find the one which causes a defect
-   enum DisplayTest { TestNone, TestNormal, TestBackground, TestNoMask, TestNoTransmission, TestNoBloom, TestNoAntialias, TestFullShaders, TestCount };
+   enum DisplayTest { TestNone, TestNormal, TestLargerSize, TestAlignedSize, TestBackground, TestNoMask, TestNoTransmission, TestNoBloom, TestNoAntialias, TestFullShaders, TestCount };
    std::atomic<int> m_displayTest = TestNone;
    std::atomic<int> m_eyeCaptureRequest = TestNone;
    std::atomic<bool> m_logDraws = false; // Request logging the list of draw calls

@@ -514,8 +514,13 @@ void Renderer::SetupRenderSizeUniforms()
 
 bool Renderer::SetRenderScale(const float scale)
 {
-   const int width = (int)((float)m_renderWidth * scale);
-   const int height = (int)((float)m_renderHeight * scale);
+   int width = (int)((float)m_renderWidth * scale);
+   int height = (int)((float)m_renderHeight * scale);
+   if (m_renderDevice->m_displayTest == RenderDevice::TestAlignedSize)
+   { // Multiple of the size of the tiles used by the GPU
+      width = min((width + 95) / 96 * 96, m_renderWidth);
+      height = min((height + 31) / 32 * 32, m_renderHeight);
+   }
    if (width == GetBackBufferTexture()->GetWidth() && height == GetBackBufferTexture()->GetHeight())
       return false;
    assert(m_pOffscreenMSAABackBufferTexture == nullptr); // BGFX only, which resolves MSAA by itself
@@ -3092,7 +3097,10 @@ void Renderer::RenderFrame()
    if (m_stereo3D == STEREO_VR && g_pplayer->m_vrDevice->IsAutoResolutionEnabled())
    {
       RenderTarget* const lastRender = GetBackBufferTexture();
-      if (SetRenderScale(g_pplayer->m_vrDevice->GetAutoResolutionScale()))
+      float scale = g_pplayer->m_vrDevice->GetAutoResolutionScale();
+      if (m_renderDevice->m_displayTest == RenderDevice::TestLargerSize)
+         scale = scale > 0.95f ? 0.9f : scale + 0.1f;
+      if (SetRenderScale(scale))
          previousFrame = lastRender; // The previous frame was not rendered at the new resolution
    }
    #endif

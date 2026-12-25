@@ -2549,8 +2549,8 @@ void Player::UpdateDisplayTest()
    const int test = (rd->m_displayTest + 1) % RenderDevice::TestCount;
    rd->m_displayTest = test;
    m_displayTestCaptureTime = test == RenderDevice::TestNone ? 0 : max(now + 700, 1u);
-   static const string names[RenderDevice::TestCount] = { "Tests finished, back to normal"s, "Test 1: normal image"s, "Test 2: pink background"s, "Test 3: no lens mask"s, "Test 4: no light through plastics"s, "Test 5: no bloom"s,
-      "Test 6: no antialiasing"s, "Test 7: full shaders"s };
+   static const string names[RenderDevice::TestCount] = { "Tests finished, back to normal"s, "Test 1: normal image"s, "Test 2: other resolution"s, "Test 3: rounded resolution"s, "Test 4: pink background"s, "Test 5: no lens mask"s,
+      "Test 6: no light through plastics"s, "Test 7: no bloom"s, "Test 8: no antialiasing"s, "Test 9: full shaders"s };
    m_displayTestNotification = m_liveUI->PushNotification(names[test], 4000, m_displayTestNotification);
    PLOGI << "Display test: " << names[test];
 }

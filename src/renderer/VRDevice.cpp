@@ -1091,6 +1091,26 @@ void VRDevice::UpdateVisibilityMask(RenderDevice* rd)
                vertices->tv = 0.f;
                vertices++;
             }
+            #ifdef __ANDROID__
+            // Log the shape, to be able to check it
+            {
+               string text;
+               const auto flush = [&text, view](const size_t limit)
+               {
+                  if (text.length() > limit)
+                  {
+                     PLOGI << "VIEWMASK " << view << text;
+                     text.clear();
+                  }
+               };
+               for (uint32_t i = 0; i < visibilityMask.vertexCountOutput; i++, flush(850))
+                  text += std::format(" {:.4f},{:.4f}", vert2d[i].x, vert2d[i].y);
+               flush(0);
+               for (uint32_t i = 0; i < visibilityMask.indexCountOutput; i++, flush(850))
+                  text += std::format(" #{}", indices[i]);
+               flush(0);
+            }
+            #endif
             for (uint32_t i = 0; i < visibilityMask.indexCountOutput; i++)
             {
                (*indices) += vertexOffset;

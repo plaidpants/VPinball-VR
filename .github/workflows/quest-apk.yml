@@ -14,7 +14,7 @@ on:
       RELEASE_KEYSTORE_PASSWORD: { required: true }
 
 concurrency:
-  group: quest-apk-${{ github.ref }}
+  group: quest-apk-${{ github.ref }}-${{ inputs.release_version || 'test' }} # A new test build must not stop a release
   cancel-in-progress: true
 
 permissions:

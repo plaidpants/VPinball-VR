@@ -431,6 +431,8 @@ set(VPX_SOURCES
    src/utils/bulb.h
    src/utils/denormals.h
    src/utils/eventproxy.h
+   src/utils/JitterRecorder.cpp
+   src/utils/JitterRecorder.h
    src/utils/wintimer.cpp
    src/utils/wintimer.h
    src/utils/ushock_output.cpp

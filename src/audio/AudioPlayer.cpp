@@ -546,6 +546,7 @@ bool AudioPlayer::IsMusicPlaying() const
 
 void AudioPlayer::PlaySound(Sound* sound, float volumeOffset, const float randomPitch, const int pitch, float panOffset, float frontRearFadeOffset, const int loopcount, const bool useSame, const bool restart)
 {
+   const Jitter::Scope scope("play sound", &sound->GetName());
    SoundPlayer* player = nullptr;
    vector<std::unique_ptr<SoundPlayer>>& players = m_soundPlayers[sound];
 

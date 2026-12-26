@@ -12,6 +12,7 @@
 #include <SDL3/SDL_timer.h>
 
 #include "unordered_dense.h"
+#include "JitterRecorder.h"
 
 // call if msec,usec or uSleep, etc. should be more precise
 void set_lowest_possible_win_timer_resolution();
@@ -284,6 +285,10 @@ public:
       assert(m_threadLock == std::this_thread::get_id());
       const uint64_t profileTimeStamp = m_profileTimeStamp;
       ExitProfileSection();
+      #ifdef ENABLE_JITTER_RECORDER
+      if (m_profileTimeStamp - profileTimeStamp >= 1000)
+         Jitter::Event(timer_name.empty() ? "script event" : "script timer", timer_name.empty() ? std::to_string(m_scriptEventDispID) : timer_name, profileTimeStamp, m_profileTimeStamp);
+      #endif
       EventTick& et = m_scriptEventData[m_scriptEventDispID];
       et.totalLength += (unsigned int)(m_profileTimeStamp - profileTimeStamp);
       if (m_profileSection != PROFILE_SCRIPT)

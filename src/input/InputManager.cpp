@@ -1444,6 +1444,7 @@ void InputManager::UpdateRumbleOutput(const uint32_t now)
 
 void InputManager::SendRumble(const float low, const float high, const int ms_duration, const bool kickLow, const bool kickHigh)
 {
+   const Jitter::Scope scope("rumble");
    for (const auto& handler : m_inputHandlers)
       handler->PlayRumble(low, high, ms_duration, kickLow, kickHigh);
 

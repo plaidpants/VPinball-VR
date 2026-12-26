@@ -384,7 +384,6 @@ private:
    static constexpr int AutoRefreshRateMode = 5;
    std::atomic<bool> m_displayRefreshRateDirty = false;
    float m_autoResolutionLogTime = 0.f;
-   int m_performanceLogCount = 0;
    int64_t m_autoResolutionLastFrame = 0;
 
    // Timings measured by the headset

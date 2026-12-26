@@ -112,6 +112,7 @@ void SharedVertexBuffer::Upload()
 
       // Upload data block
       #if defined(ENABLE_BGFX)
+      const Jitter::Scope scope("vertices upload");
       if (m_isStatic)
          m_vb = bgfx::createVertexBuffer(mem, *m_vertexDeclaration, BGFX_BUFFER_NONE);
       else

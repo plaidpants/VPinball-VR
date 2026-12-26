@@ -2257,7 +2257,10 @@ void Player::UpdateGameLogic()
    span *tagSpan = new span(series, 1, _T("Sync"));
    #endif
 
-   ProcessOSMessages();
+   {
+      const Jitter::Scope scope("system messages");
+      ProcessOSMessages();
+   }
 
    if (m_playMode == PlayMode::CaptureAttract && m_nFrameToCapture > 0)
    {
@@ -2268,7 +2271,10 @@ void Player::UpdateGameLogic()
    }
    else if (!IsEditorMode())
    {
-      m_pininput.ProcessInput(); // Trigger key events to sync with controller
+      {
+         const Jitter::Scope scope("input");
+         m_pininput.ProcessInput(); // Trigger key events to sync with controller
+      }
       if (IsPlaying())
       {
          m_physics->UpdatePhysics(usec()); // Update physics (also triggering events, syncing with controller)
@@ -2277,7 +2283,10 @@ void Player::UpdateGameLogic()
       }
    }
 
-   m_pluginManager.ProcessAsyncCallbacks();
+   {
+      const Jitter::Scope scope("plugin callbacks");
+      m_pluginManager.ProcessAsyncCallbacks();
+   }
 
    #ifdef MSVC_CONCURRENCY_VIEWER
    delete tagSpan;
@@ -2581,13 +2590,18 @@ void Player::PrepareFrame()
    #endif
 
    m_logicProfiler.NewFrame(m_time_msec);
+   Jitter::LogicFrame({ m_logicProfiler.GetPrev(FrameProfiler::PROFILE_PREPARE_FRAME), m_logicProfiler.GetPrev(FrameProfiler::PROFILE_SCRIPT), m_logicProfiler.GetPrev(FrameProfiler::PROFILE_PHYSICS),
+      m_logicProfiler.GetPrev(FrameProfiler::PROFILE_MISC), m_logicProfiler.GetPrev(FrameProfiler::PROFILE_SLEEP) });
    m_logicProfiler.EnterProfileSection(FrameProfiler::PROFILE_PREPARE_FRAME);
 
    m_overall_frames++; // This causes the next VPinMAME <-> VPX sync to update light status which can be heavy since it needs to perform PWM integration of all lights
    m_lastKnownGoodCounter++;
    m_startFrameTick = usec();
 
-   m_pluginAPI.BroadcastVPXMsg(m_onPrepareFrameMsgId, nullptr);
+   {
+      const Jitter::Scope scope("plugin frame");
+      m_pluginAPI.BroadcastVPXMsg(m_onPrepareFrameMsgId, nullptr);
+   }
 
    #if defined(ENABLE_XR) && defined(__ANDROID__)
    UpdateDisplayTest();
@@ -2680,7 +2694,10 @@ void Player::PrepareFrame()
    #endif
 
    // Prepare main 3D scene frame, then apply screenspace transforms, including ancillary window rendering (MSAA, AO, AA, stereo, ball motion blur, tonemapping, dithering, bloom,...)
-   m_renderer->RenderFrame();
+   {
+      const Jitter::Scope scope("render list");
+      m_renderer->RenderFrame();
+   }
 
    m_physics->ResetPerFrameStats();
 

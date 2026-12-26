@@ -215,6 +215,7 @@ SoundPlayer::SoundPlayer(const AudioPlayer* audioPlayer, const string& filename)
    , m_commandQueue(1)
    , m_callbackId(""s) // Music: no callback information as there is at most one music playing
 {
+   Jitter::SoundPlayers(1);
    m_commandQueue.enqueue([this, filename]()
    {
       SetThreadName("VPX.SoundPlayer ["s.append(filename).append(1, ']'));
@@ -269,6 +270,7 @@ SoundPlayer::SoundPlayer(const AudioPlayer* audioPlayer, Sound* sound)
    , m_commandQueue(1)
    , m_callbackId(sound->GetName())
 {
+   Jitter::SoundPlayers(1);
    m_commandQueue.enqueue(
       [this, sound]()
    {
@@ -335,6 +337,7 @@ SoundPlayer::SoundPlayer(const AudioPlayer* audioPlayer, Sound* sound)
 
 SoundPlayer::~SoundPlayer()
 {
+   Jitter::SoundPlayers(-1);
    m_commandQueue.wait_until_empty();
    m_commandQueue.wait_until_nothing_in_flight();
    if (m_sound)

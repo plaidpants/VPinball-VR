@@ -220,6 +220,7 @@ bgfx::TextureHandle Sampler::GetCoreTexture(bool withMipmaps)
          const uint64_t flags = m_isTextureUpdateLinear ? BGFX_TEXTURE_NONE : BGFX_TEXTURE_SRGB;
          if (m_compressedUploadPending)
          {
+            const Jitter::Scope scope("texture upload", &m_name);
             // The data are kept until they are uploaded
             const bgfx::Memory* const mem = bgfx::makeRef(m_compressed->m_data.data(), static_cast<uint32_t>(m_compressed->m_data.size()),
                [](void*, void* userData) { delete static_cast<std::shared_ptr<const AstcTexture>*>(userData); }, new std::shared_ptr<const AstcTexture>(m_compressed));
@@ -250,6 +251,7 @@ bgfx::TextureHandle Sampler::GetCoreTexture(bool withMipmaps)
    // Handle texture initial creation as well as later updates on BGFX API thread
    if (m_textureUpdate)
    {
+      const Jitter::Scope scope("texture update", &m_name);
       const std::lock_guard lock(m_textureUpdateMutex);
       if (m_discardTextures)
       {

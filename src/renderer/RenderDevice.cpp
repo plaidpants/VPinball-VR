@@ -581,6 +581,7 @@ void RenderDevice::RenderThread(RenderDevice* rd, bgfx::Init init)
 void RenderDevice::BGFXOpenXRRenderLoop(const bgfx::Init& init)
 {
    // OpenXR renderloop, synchronized on headset (using xrWaitFrame), with game logic preparing frames when headset request them
+   Jitter::Start();
    m_frameIndex = 0;
    while (m_renderDeviceAlive)
    {
@@ -600,7 +601,9 @@ void RenderDevice::BGFXOpenXRRenderLoop(const bgfx::Init& init)
             g_pplayer->m_renderProfiler->EnterProfileSection(FrameProfiler::PROFILE_RENDER_WAIT);
             m_outputWnd[0]->SetBackBuffer(vrRenderTarget, false);
             m_framePending = false;
+            Jitter::RenderMark(Jitter::Render::Other);
             m_frameReadySem.acquire();
+            Jitter::RenderMark(Jitter::Render::GameWait);
             m_outputWnd[0]->SetBackBuffer(nullptr, false); // as the vrRenderTarget is not valid outside of this scope
             g_pplayer->m_renderProfiler->ExitProfileSection();
             END_SPAN(tagSpanFF)
@@ -620,6 +623,7 @@ void RenderDevice::BGFXOpenXRRenderLoop(const bgfx::Init& init)
                SubmitRenderFrame();
                g_pplayer->m_vrDevice->UpdateVisibilityMask(this);
                g_pplayer->m_renderProfiler->ExitProfileSection();
+               Jitter::RenderMark(Jitter::Render::Submit);
                END_SPAN(tagSpan)
             }
 
@@ -648,11 +652,13 @@ void RenderDevice::BGFXOpenXRRenderLoop(const bgfx::Init& init)
             BEGIN_SPAN(tagSpan, "BGFX->GPU")
             g_pplayer->m_renderProfiler->EnterProfileSection(FrameProfiler::PROFILE_RENDER_FLIP);
             Flip();
+            Jitter::RenderMark(Jitter::Render::Graphics);
             m_frameIndex++;
             UpdatePassProfiling();
             ProcessVRScreenshot();
             ProcessEyeCapture(nullptr);
             const bgfx::Stats* stats = bgfx::getStats();
+            Jitter::Resources(stats->numTextures, stats->textureMemoryUsed, stats->numVertexBuffers + stats->numIndexBuffers + stats->numDynamicVertexBuffers + stats->numDynamicIndexBuffers);
             const uint64_t bgfxSubmit = (stats->cpuTimeEnd - stats->cpuTimeBegin) * 1000000ull / stats->cpuTimerFreq;
             g_pplayer->m_logicProfiler.OnPresented(usec() - bgfxSubmit);
             g_pplayer->m_renderProfiler->ExitProfileSection();
@@ -660,6 +666,7 @@ void RenderDevice::BGFXOpenXRRenderLoop(const bgfx::Init& init)
             END_SPAN(tagSpan)
          });
    }
+   Jitter::Stop();
    g_pplayer->m_vrDevice->ReleaseSession();
    if (bgfx::isValid(m_vrScreenshotTex))
    {

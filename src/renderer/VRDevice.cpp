@@ -1202,7 +1202,9 @@ void VRDevice::RenderFrame(RenderDevice* rd, const std::function<void(RenderTarg
    g_pplayer->m_renderProfiler->EnterProfileSection(FrameProfiler::PROFILE_RENDER_FLIP);
    XrFrameState frameState { XR_TYPE_FRAME_STATE };
    constexpr XrFrameWaitInfo frameWaitInfo { XR_TYPE_FRAME_WAIT_INFO, nullptr };
+   Jitter::RenderMark(Jitter::Render::Other);
    OPENXR_CHECK(xrWaitFrame(m_session, &frameWaitInfo, &frameState), "Failed to wait for XR Frame.");
+   Jitter::RenderMark(Jitter::Render::HeadsetWait);
    g_pplayer->m_renderProfiler->ExitProfileSection();
    #ifdef MSVC_CONCURRENCY_VIEWER
    delete tagSpanFF;
@@ -1247,7 +1249,11 @@ void VRDevice::RenderFrame(RenderDevice* rd, const std::function<void(RenderTarg
    if (!sessionActive || !frameState.shouldRender)
       rendered = false;
 
-   UpdateAutoResolution(frameState, rendered && m_sessionState == XR_SESSION_STATE_FOCUSED && g_pplayer->IsPlaying(false) && !g_pplayer->IsLoading());
+   const bool isPlaying = rendered && m_sessionState == XR_SESSION_STATE_FOCUSED && g_pplayer->IsPlaying(false) && !g_pplayer->IsLoading();
+   #ifdef ENABLE_JITTER_RECORDER
+   Jitter::RenderFrame(frameState.predictedDisplayTime, frameState.predictedDisplayPeriod, isPlaying ? QueryPerformanceMetric(m_gpuTimePath) : 0.f, isPlaying);
+   #endif
+   UpdateAutoResolution(frameState, isPlaying);
 
    if (rendered)
    {
@@ -1531,6 +1537,7 @@ void VRDevice::RenderFrame(RenderDevice* rd, const std::function<void(RenderTarg
          // Acquire and wait for an image from the swapchains (the timeout is infinite)
          uint32_t colorImageIndex = 0;
          uint32_t depthImageIndex = 0;
+         Jitter::RenderMark(Jitter::Render::Other);
          constexpr XrSwapchainImageAcquireInfo acquireInfo { XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO, nullptr };
          OPENXR_CHECK(xrAcquireSwapchainImage(m_colorSwapchainInfo.swapchain, &acquireInfo, &colorImageIndex), "Failed to acquire Image from the Color Swapchian");
          OPENXR_CHECK(xrAcquireSwapchainImage(m_depthSwapchainInfo.swapchain, &acquireInfo, &depthImageIndex), "Failed to acquire Image from the Depth Swapchian");
@@ -1539,6 +1546,7 @@ void VRDevice::RenderFrame(RenderDevice* rd, const std::function<void(RenderTarg
          waitInfo.timeout = XR_INFINITE_DURATION;
          OPENXR_CHECK(xrWaitSwapchainImage(m_colorSwapchainInfo.swapchain, &waitInfo), "Failed to wait for Image from the Color Swapchain");
          OPENXR_CHECK(xrWaitSwapchainImage(m_depthSwapchainInfo.swapchain, &waitInfo), "Failed to wait for Image from the Depth Swapchain");
+         Jitter::RenderMark(Jitter::Render::ImageWait);
 
          // Use the full range of recommended image size to achieve optimum resolution
          const XrRect2Di imageRect = { { 0, 0 }, { (int32_t)m_colorSwapchainInfo.width, (int32_t)m_colorSwapchainInfo.height } };
@@ -1622,7 +1630,9 @@ void VRDevice::RenderFrame(RenderDevice* rd, const std::function<void(RenderTarg
    frameEndInfo.environmentBlendMode = m_environmentBlendMode;
    frameEndInfo.layerCount = static_cast<uint32_t>(renderLayerInfo.layers.size());
    frameEndInfo.layers = renderLayerInfo.layers.data();
+   Jitter::RenderMark(Jitter::Render::Other);
    OPENXR_CHECK(xrEndFrame(m_session, &frameEndInfo), "Failed to end the XR Frame.");
+   Jitter::RenderMark(Jitter::Render::HeadsetSubmit);
 
    // Perform preview window rendering only
    if (!rendered)
@@ -1632,8 +1642,8 @@ void VRDevice::RenderFrame(RenderDevice* rd, const std::function<void(RenderTarg
 
 void VRDevice::OffsetTable(float dx, float dy, float dz)
 {
-   m_tablePos.x = clamp(m_tablePos.x + dx, -100.0f, 100.0f);
-   m_tablePos.y = clamp(m_tablePos.y + dy, -100.0f, 100.0f);
+   m_tablePos.x = clamp(m_tablePos.x + dx, -500.0f, 500.0f);
+   m_tablePos.y = clamp(m_tablePos.y + dy, -500.0f, 500.0f);
    m_tablePos.z = clamp(m_tablePos.z + dz, -100.0f, 100.0f);
    m_worldDirty = true;
 }
@@ -1819,8 +1829,6 @@ void VRDevice::UpdateAutoResolution(const XrFrameState& frameState, const bool i
       #else
       PLOGI << std::format("View border: {} frames, {} with a head rotation error above 0.5 degree (max {:.1f}), {} not covered by the margin (max {:.1f}), largest margin {:.1f}", border.frames, border.withoutMargin,
          RADTOANG(border.maxError), border.visible, RADTOANG(max(border.maxVisible, 0.f)), RADTOANG(border.maxMargin));
-      if (++m_performanceLogCount % 3 == 1)
-         g_pplayer->m_renderer->m_renderDevice->m_logPerformanceDetails = true;
       #endif
    }
 }

@@ -2,6 +2,15 @@
 
 This is a **beta**, only tested on a Quest 3S. Quest 3 and PICO headsets are not tested yet: reports are welcome.
 
+## New in 0.2-beta
+
+- Smoother play: finding what a ball touches is much faster on tables with detailed 3D parts, which could stutter (The Simpsons Pinball Party for instance), and sounds no longer use more and more threads
+- Text fields of the menu: the keyboard now shows when renaming a table, point and click to place the cursor, and keys to move it
+- Table names are sorted without regard to upper or lower case
+- **Experimental:** guided setup for X-Arcade controllers with the Arcade2TV-XR adapter (*VR Settings*). It is not tested yet with the real device: reports are welcome
+
+This version updates 0.1-beta and keeps its tables and settings.
+
 ## Install
 
 1. Download the `.apk` file below

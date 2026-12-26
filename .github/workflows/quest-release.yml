@@ -61,7 +61,7 @@ jobs:
       RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
       RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
   draft:
-    needs: [ check, build ]
+    needs: check
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -74,9 +74,9 @@ jobs:
       - name: Prepare a draft release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version }}
-          RUN: ${{ github.run_id }}
-          COMMIT: ${{ github.sha }}
+          VERSION: 0.1-beta
+          RUN: 51871921988
+          COMMIT: c94dab522db222bd911fbba63ab6aa5fa7226888
         run: |
           # Not with actions/download-artifact, which fails on a file which is not zipped again
           IFS=$'\t' read -r ID NAME DIGEST < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/artifacts" --jq '.artifacts[] | select(.name | endswith(".apk")) | [.id, .name, .digest] | @tsv')
@@ -84,4 +84,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > "$NAME"
           echo "${DIGEST#sha256:}  $NAME" | sha256sum -c
           unzip -l "$NAME" | grep -q AndroidManifest.xml || { echo "::error::This is not an APK"; exit 1; }
-          gh release create "v$VERSION-quest" "$NAME" --target "$COMMIT" --repo "$GITHUB_REPOSITORY" --draft --prerelease --title "$APP_NAME $VERSION" --notes-file docs/release-notes.md
+          { cat docs/release-notes.md; echo; echo "Built from $COMMIT"; } > notes.md
+          release() { gh release create "v$VERSION-quest" "$NAME" --repo "$GITHUB_REPOSITORY" --draft --prerelease --title "$APP_NAME $VERSION" --notes-file notes.md "$@"; }
+          # GitHub refuses a commit whose workflows are not the current ones: the tag is then made from the default branch when publishing
+          release --target "$COMMIT" || release

@@ -23,8 +23,8 @@ It is installed next to other versions of Visual Pinball and does not share thei
 
 ## Problems
 
-Please [report them here](https://github.com/plaidpants/VPinball-VR/issues), with the headset and the name and version of the table, not to the Visual Pinball team nor to Sgt.Bilko.
+Please [report them here](https://github.com/plaidpants/FreePlayPinball/issues), with the headset and the name and version of the table, not to the Visual Pinball team nor to Sgt.Bilko.
 
 ## Credits and license
 
-Based on [Visual Pinball X](https://github.com/vpinball/vpinball) by the Visual Pinball development team, and on the [VR port by Sgt.Bilko](https://github.com/SgtBilko76/VPinball-VR). See [LICENSE](https://github.com/plaidpants/VPinball-VR/blob/quest-playable/LICENSE): not to be sold nor used commercially. The source code of this release is attached below.
+Based on [Visual Pinball X](https://github.com/vpinball/vpinball) by the Visual Pinball development team, and on the [VR port by Sgt.Bilko](https://github.com/SgtBilko76/VPinball-VR). See [LICENSE](https://github.com/plaidpants/FreePlayPinball/blob/quest-playable/LICENSE): not to be sold nor used commercially. The source code of this release is attached below.

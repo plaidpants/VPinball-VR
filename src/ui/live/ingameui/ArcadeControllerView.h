@@ -166,7 +166,7 @@ private:
          const std::string* const use = label(name);
          list->AddCircleFilled(at(x, y), 3.3f * unit, use ? Highlight(false) : IM_COL32(120, 48, 52, 255));
          if (use)
-            text(at(x, y + 5.3f), 3.8f * unit, IM_COL32(255, 235, 190, 255), *use);
+            text(at(x, y + 5.3f), 3.1f * unit, IM_COL32(255, 235, 190, 255), *use);
       };
       for (const float x : { 11.f, 63.f })
          list->AddCircleFilled(at(x, 45.f), 4.f * unit, IM_COL32(150, 50, 52, 255));

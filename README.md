@@ -2,13 +2,13 @@
 
 An unofficial version of [Visual Pinball X](https://github.com/vpinball/vpinball) which runs directly on **Meta Quest** headsets, without a PC. It is free and open source.
 
-It is based on the [VR port by Sgt.Bilko](https://github.com/SgtBilko76/VPinball-VR), with a focus on speed and on tables which were not made for VR. It is not made, endorsed nor supported by the Visual Pinball team, Sgt.Bilko, Meta or any pinball manufacturer: please [report problems here](https://github.com/plaidpants/VPinball-VR/issues), not to them.
+It is based on the [VR port by Sgt.Bilko](https://github.com/SgtBilko76/VPinball-VR), with a focus on speed and on tables which were not made for VR. It is not made, endorsed nor supported by the Visual Pinball team, Sgt.Bilko, Meta or any pinball manufacturer: please [report problems here](https://github.com/plaidpants/FreePlayPinball/issues), not to them.
 
 **Status: beta.** Only tested on a Quest 3S. It should also run on Quest 3 and PICO headsets, which are not tested yet.
 
 ## Install
 
-1. Download the APK from the [releases](https://github.com/plaidpants/VPinball-VR/releases)
+1. Download the APK from the [releases](https://github.com/plaidpants/FreePlayPinball/releases)
 2. Install it with [SideQuest](https://sidequestvr.com) or `adb install -r <file>.apk` (developer mode must be enabled on the headset)
 3. Start it from *Library > Unknown Sources*
 4. Add tables with the **+** button. **No table nor ROM is included**: only use the ones you have the right to use

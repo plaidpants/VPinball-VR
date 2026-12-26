@@ -7,9 +7,9 @@ import androidx.browser.customtabs.CustomTabsIntent
 import java.io.File
 
 enum class Link(val url: String) {
-    DOCS("https://github.com/plaidpants/VPinball-VR#readme"),
-    TROUBLESHOOTING("https://github.com/plaidpants/VPinball-VR#readme"),
-    ISSUES("https://github.com/plaidpants/VPinball-VR/issues"), // Not to the authors of Visual Pinball, which do not support this version
+    DOCS("https://github.com/plaidpants/FreePlayPinball#readme"),
+    TROUBLESHOOTING("https://github.com/plaidpants/FreePlayPinball#readme"),
+    ISSUES("https://github.com/plaidpants/FreePlayPinball/issues"), // Not to the authors of Visual Pinball, which do not support this version
     VR_PORT("https://portroyale.online/vpinball.html"),
     DISCORD("https://discord.com/channels/652274650524418078/1323445406524248090"),
     LICENSES("https://github.com/vpinball/vpinball/blob/master/LICENSE"),

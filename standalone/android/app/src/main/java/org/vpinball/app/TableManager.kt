@@ -1,13 +1,21 @@
 package org.vpinball.app
 
 import android.annotation.SuppressLint
+import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
+import android.os.Environment
+import android.provider.MediaStore
 import java.io.File
+import java.io.IOException
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -77,6 +85,148 @@ class TableManager(private val context: Context) {
             }
         }
     }
+
+    /** What Export Tables would write. */
+    data class ExportContent(val files: List<String>, val tableCount: Int, val bytes: Long, val freeBytes: Long) {
+        val fits: Boolean
+            get() = freeBytes > bytes + SPACE_MARGIN
+    }
+
+    /** Null when the tables are in a folder chosen by the user: it can be used as is by another version of the application. */
+    suspend fun prepareExport(): ExportContent? =
+        withContext(Dispatchers.IO) {
+            loadPaths()
+            if (requiresStaging) return@withContext null
+            val files = fileOps.listFiles(tablesPath, "").filter { !it.endsWith(PART_SUFFIX) }.sorted()
+            val paths = files.map { relativePath(it, tablesPath) }
+            ExportContent(paths, _tables.value.size, files.sumOf { File(it).length() }, context.filesDir.usableSpace)
+        }
+
+    /** Writes all the tables in a file of the Download folder, and returns its location. It is removed if this fails or is cancelled. */
+    suspend fun exportAllTables(content: ExportContent, onProgress: (Int, String) -> Unit): String =
+        withContext(Dispatchers.IO) {
+            val name = "tables-${SimpleDateFormat("yyyy-MM-dd-HHmmss", Locale.US).format(Date())}.zip"
+            val folder = "${Environment.DIRECTORY_DOWNLOADS}/$EXPORT_FOLDER"
+            val resolver = context.contentResolver
+            val uri =
+                resolver.insert(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                        put(MediaStore.MediaColumns.MIME_TYPE, "application/zip")
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, folder)
+                        put(MediaStore.MediaColumns.IS_PENDING, 1)
+                    },
+                ) ?: throw IOException("The Download folder can not be used")
+            try {
+                val tables = _tables.value.map { TablePack.PackedTable(it.path, it.name, it.image, it.createdAt) }
+                val output = resolver.openOutputStream(uri) ?: throw IOException("The Download folder can not be used")
+                val report = byteProgress(content.bytes, onProgress)
+                TablePack.write(output, TablePack.Manifest(bytes = content.bytes, tables = tables), File(tablesPath), content.files) { bytes ->
+                    ensureActive()
+                    report(bytes)
+                }
+                resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+                VPinballManager.log(VPinballLogLevel.INFO, "Exported ${tables.size} tables, ${formatSize(content.bytes)}, to $folder/$name")
+                "$folder/$name"
+            } catch (e: Throwable) {
+                if (e !is CancellationException) VPinballManager.log(VPinballLogLevel.ERROR, "Export of the tables failed: $e")
+                try {
+                    resolver.delete(uri, null, null)
+                } catch (_: Exception) {}
+                throw e
+            }
+        }
+
+    /** The description of a file made by [exportAllTables], or null for any other file. */
+    suspend fun readPack(uri: Uri): TablePack.Manifest? =
+        withContext(Dispatchers.IO) {
+            try {
+                context.contentResolver.openInputStream(uri)?.use { TablePack.readManifest(it) }
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+    /**
+     * Adds the tables of a file made by [exportAllTables], and returns how many are new. What is already here is kept as is, so importing
+     * the same file again only adds what is missing.
+     */
+    suspend fun importPack(uri: Uri, manifest: TablePack.Manifest, onProgress: (Int, String) -> Unit): Int =
+        withContext(Dispatchers.IO) {
+            loadPaths()
+            val free = context.filesDir.usableSpace
+            if (!requiresStaging) {
+                val missing = maxOf(0L, manifest.bytes - fileOps.listFiles(tablesPath, "").sumOf { File(it).length() }) // At least
+                if (free < missing + SPACE_MARGIN) {
+                    throw IOException("Not enough space: ${formatSize(missing)} needed, ${formatSize(free)} free")
+                }
+            }
+            val known = _tables.value.map { it.path }.toSet()
+            try {
+                val report = byteProgress(manifest.bytes, onProgress)
+                val input = context.contentResolver.openInputStream(uri) ?: throw IOException("The file can not be opened")
+                TablePack.read(
+                    input,
+                    onFile = { path, content ->
+                        val target = buildPath(path)
+                        if (!fileOps.exists(target)) {
+                            if (requiresStaging) {
+                                val output = SAFFileSystem.openOutputStream(path) ?: throw IOException("Can not write $path")
+                                output.use { content.copyTo(it, COPY_BUFFER) }
+                            } else {
+                                // Only gets its name when complete, so an interrupted import can be done again
+                                val part = File(target + PART_SUFFIX)
+                                part.parentFile?.mkdirs()
+                                try {
+                                    part.outputStream().use { content.copyTo(it, COPY_BUFFER) }
+                                    if (!part.renameTo(File(target))) throw IOException("Can not write $path")
+                                } finally {
+                                    part.delete()
+                                }
+                            }
+                        }
+                    },
+                    onBytes = { bytes ->
+                        ensureActive()
+                        report(bytes)
+                    },
+                )
+            } finally {
+                // Also after an error: the tables which are complete can be used
+                val now = System.currentTimeMillis() / 1000
+                val added =
+                    manifest.tables
+                        .filter { it.path !in known && TablePack.isSafe(it.path) && fileOps.exists(buildPath(it.path)) }
+                        .map {
+                            val image = it.image.takeIf { image -> TablePack.isSafe(image) && fileOps.exists(buildPath(image)) } ?: ""
+                            Table(generateUUID(), it.name, it.path, image, if (it.createdAt > 0) it.createdAt else now, now)
+                        }
+                _tables.value = _tables.value + added
+                saveTables()
+                LandingScreenViewModel.triggerRefresh()
+            }
+            val count = _tables.value.count { it.path !in known }
+            VPinballManager.log(VPinballLogLevel.INFO, "Imported $count new tables out of ${manifest.tables.size}")
+            count
+        }
+
+    /** Shows the progress a few times per second, not for each block. */
+    private fun byteProgress(total: Long, onProgress: (Int, String) -> Unit): (Long) -> Unit {
+        var last = 0L
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        return { bytes ->
+            val now = System.currentTimeMillis()
+            if (now - last >= 200) {
+                last = now
+                val percent = if (total > 0) (bytes * 100 / total).toInt().coerceIn(0, 100) else 0
+                main.post { onProgress(percent, "${formatSize(bytes)} of ${formatSize(total)}") }
+            }
+        }
+    }
+
+    fun formatSize(bytes: Long): String =
+        if (bytes >= 1_000_000_000) String.format(Locale.US, "%.1f GB", bytes / 1e9) else "${(bytes + 999_999) / 1_000_000} MB"
 
     suspend fun importTable(uri: Uri, onProgress: (Int, String) -> Unit): Boolean {
         return withContext(Dispatchers.IO) {
@@ -980,6 +1130,11 @@ class TableManager(private val context: Context) {
     }
 
     companion object {
+        private const val EXPORT_FOLDER = "Free Play Pinball"
+        private const val PART_SUFFIX = ".import-part"
+        private const val COPY_BUFFER = 1 shl 18
+        private const val SPACE_MARGIN = 500_000_000L // Left free for the system and the game
+
         @SuppressLint("StaticFieldLeak") private var instance: TableManager? = null
 
         fun initialize(context: Context) {

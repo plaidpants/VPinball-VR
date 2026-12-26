@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.vpinball.app.ui.screens.common.RoundedCard
@@ -35,29 +36,37 @@ import org.vpinball.app.ui.theme.VpxRed
  */
 @Composable
 fun ImportConfirmDialog(filename: String?, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f))) {
+    InlineMessage(title = "Confirm Import Table", text = "Import \"$filename\"?", onConfirm = onConfirm, onDismiss = onDismiss)
+}
+
+/** Without [onDismiss] there is only an OK button. */
+@Composable
+fun InlineMessage(title: String, text: String, confirmLabel: String = "OK", onConfirm: () -> Unit, onDismiss: (() -> Unit)? = null) {
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).pointerInput(Unit) {}) {
         Column(
             modifier = Modifier.align(Alignment.Center).padding(horizontal = 48.dp).widthIn(max = 480.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             RoundedCard {
-                Text(text = "Confirm Import Table", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(text = title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Spacer(modifier = Modifier.padding(vertical = 12.dp))
-                Text(text = "Import \"$filename\"?")
+                Text(text = text)
             }
             Spacer(modifier = Modifier.padding(vertical = 16.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onDismiss) {
-                    Text(
-                        text = "Cancel",
-                        color = Color.VpxRed,
-                        fontSize = MaterialTheme.typography.titleMedium.fontSize,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                if (onDismiss != null) {
+                    TextButton(onClick = onDismiss) {
+                        Text(
+                            text = "Cancel",
+                            color = Color.VpxRed,
+                            fontSize = MaterialTheme.typography.titleMedium.fontSize,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.padding(horizontal = 12.dp))
                 TextButton(onClick = onConfirm) {
-                    Text(text = "OK", color = Color.VpxRed, fontSize = MaterialTheme.typography.titleMedium.fontSize, fontWeight = FontWeight.SemiBold)
+                    Text(text = confirmLabel, color = Color.VpxRed, fontSize = MaterialTheme.typography.titleMedium.fontSize, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

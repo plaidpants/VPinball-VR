@@ -30,6 +30,8 @@ fun ImportTableDropdownMenu(
     onDismissRequest: () -> Unit,
     onFiles: () -> Unit,
     onDownloadFromArchive: () -> Unit = {},
+    onImportAll: () -> Unit = {},
+    onExportAll: () -> Unit = {},
 ) {
     val downloads by TableDownloadQueue.queue.collectAsState()
     val remaining = downloads.count { it.state != DownloadState.READY && it.state != DownloadState.FAILED }
@@ -69,6 +71,20 @@ fun ImportTableDropdownMenu(
         DropdownMenuItem(
             text = { Text(text = if (remaining > 0) "Download tables ($remaining left)" else "Download tables", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface) },
             onClick = onDownloadFromArchive,
+        )
+
+        HorizontalDivider()
+
+        DropdownMenuItem(
+            text = { Text(text = "Import exported tables", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface) },
+            onClick = onImportAll,
+        )
+
+        HorizontalDivider()
+
+        DropdownMenuItem(
+            text = { Text(text = "Export all tables", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface) },
+            onClick = onExportAll,
         )
     }
 }

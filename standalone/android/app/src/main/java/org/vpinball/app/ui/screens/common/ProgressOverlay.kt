@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -23,9 +24,10 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeChild
 import org.vpinball.app.ui.theme.VpxDarkYellow
+import org.vpinball.app.ui.theme.VpxRed
 
 @Composable
-fun ProgressOverlay(modifier: Modifier = Modifier, title: String? = null, progress: Int = 0, status: String? = null, hazeState: HazeState) {
+fun ProgressOverlay(modifier: Modifier = Modifier, title: String? = null, progress: Int = 0, status: String? = null, onCancel: (() -> Unit)? = null, hazeState: HazeState) {
     Box(modifier = modifier.fillMaxSize().padding(20.dp)) {
         Box(
             modifier =
@@ -65,6 +67,10 @@ fun ProgressOverlay(modifier: Modifier = Modifier, title: String? = null, progre
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                 )
+
+                if (onCancel != null) {
+                    TextButton(onClick = onCancel) { Text(text = "Cancel", color = Color.VpxRed, style = MaterialTheme.typography.titleMedium) }
+                }
             }
         }
     }

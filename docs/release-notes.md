@@ -8,7 +8,7 @@ This is a **beta**, only tested on a Quest 3S. Quest 3 and PICO headsets are not
 2. Install it with [SideQuest](https://sidequestvr.com) or `adb install -r <file>.apk` (developer mode must be enabled on the headset)
 3. Start it from *Library > Unknown Sources*
 
-It is installed next to other versions of Visual Pinball and does not share their tables.
+It is installed next to other versions of Visual Pinball and does not share their tables. To move them from another version which has *Export all tables* in its **+** menu, export them there, then use *Import exported tables* here. This needs free space for two more copies of the tables, until the exported file is deleted.
 
 ## Add tables
 

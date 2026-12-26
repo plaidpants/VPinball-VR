@@ -46,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,8 +69,10 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.haze
 import java.io.File
 import java.io.FileOutputStream
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 import org.vpinball.app.Link
@@ -77,6 +80,7 @@ import org.vpinball.app.R
 import org.vpinball.app.SAFFileSystem
 import org.vpinball.app.Table
 import org.vpinball.app.TableManager
+import org.vpinball.app.TablePack
 import org.vpinball.app.TableViewMode
 import org.vpinball.app.VPinballModel
 import org.vpinball.app.ui.screens.common.ProgressOverlay
@@ -180,6 +184,35 @@ fun LandingScreen(
 
     val hazeState = remember { HazeState() }
 
+    // Export and import of all the tables
+    val transferScope = rememberCoroutineScope()
+    var transfer by remember { mutableStateOf<Job?>(null) }
+    var exportContent by remember { mutableStateOf<TableManager.ExportContent?>(null) }
+    var packToImport by remember { mutableStateOf<Pair<Uri, TablePack.Manifest>?>(null) }
+    var transferMessage by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val runTransfer: (String, suspend ((Int, String) -> Unit) -> Pair<String, String>) -> Unit = { name, action ->
+        title = name
+        progress.intValue = 0
+        status.value = "Starting"
+        showProgress = true
+        transfer =
+            CoroutineScope(Dispatchers.Main).launch {
+                try {
+                    transferMessage = action { inProgress, inStatus ->
+                        progress.intValue = inProgress
+                        status.value = inStatus
+                    }
+                } catch (e: CancellationException) {
+                    transferMessage = "Cancelled" to "$name was stopped."
+                } catch (e: Exception) {
+                    transferMessage = "$name failed" to (e.message ?: e.toString())
+                } finally {
+                    showProgress = false
+                    transfer = null
+                }
+            }
+    }
+
     val launcher =
         rememberLauncherForActivityResult(contract = ActivityResultContracts.OpenDocument()) { uri ->
             uri?.let {
@@ -187,7 +220,10 @@ fun LandingScreen(
                     if (FileUtils.hasValidExtension(filename, arrayOf(".vpx", ".zip", ".vpxz"))) {
                         importFilename = filename
                         importUri = uri
-                        showConfirmDialog = true
+                        transferScope.launch {
+                            val pack = if (filename.endsWith(".zip", ignoreCase = true)) TableManager.getInstance().readPack(uri) else null
+                            if (pack != null) packToImport = uri to pack else showConfirmDialog = true
+                        }
                     } else {
                         viewModel.setError("Unable to import table.")
                     }
@@ -298,6 +334,24 @@ fun LandingScreen(
                                         showImportTableMenu = false
 
                                         launcher.launch(arrayOf("*/*"))
+                                    },
+                                    onImportAll = {
+                                        showImportTableMenu = false
+                                        launcher.launch(arrayOf("*/*"))
+                                    },
+                                    onExportAll = {
+                                        showImportTableMenu = false
+                                        transferScope.launch {
+                                            val content = TableManager.getInstance().prepareExport()
+                                            when {
+                                                content == null ->
+                                                    transferMessage =
+                                                        "Export not needed" to
+                                                            "Your tables are already in a folder you chose. Choose the same folder in the settings of the other version."
+                                                content.tableCount == 0 -> transferMessage = "Nothing to export" to "There is no table yet."
+                                                else -> exportContent = content
+                                            }
+                                        }
                                     },
                                     onDownloadFromArchive = {
                                         showImportTableMenu = false
@@ -516,6 +570,49 @@ fun LandingScreen(
         )
     }
 
+    exportContent?.let { content ->
+        val manager = TableManager.getInstance()
+        val size = "${content.tableCount} tables, ${manager.formatSize(content.bytes)}. Free space: ${manager.formatSize(content.freeBytes)}."
+        if (content.fits) {
+            InlineMessage(
+                title = "Export all tables?",
+                text =
+                    "$size\n\nThey are copied to a file in the Download folder, with their ROMs, saved scores, pictures and settings of each table. Keep the headset on until it is done.",
+                confirmLabel = "Export",
+                onConfirm = {
+                    exportContent = null
+                    runTransfer("Export") { onProgress ->
+                        "Export complete" to
+                            "Saved as ${manager.exportAllTables(content, onProgress)}\n\nIn the other version, use + and Import exported tables, then select this file."
+                    }
+                },
+                onDismiss = { exportContent = null },
+            )
+        } else {
+            InlineMessage(title = "Not enough space to export", text = size, onConfirm = { exportContent = null })
+        }
+    }
+
+    packToImport?.let { (uri, pack) ->
+        val manager = TableManager.getInstance()
+        InlineMessage(
+            title = "Import these tables?",
+            text =
+                "${pack.tables.size} tables, ${manager.formatSize(pack.bytes)}. Tables and scores which are already here are not changed. Keep the headset on until it is done.",
+            confirmLabel = "Import",
+            onConfirm = {
+                packToImport = null
+                runTransfer("Import") { onProgress ->
+                    val count = manager.importPack(uri, pack, onProgress)
+                    "Import complete" to "$count tables added. You can now delete the exported file from the Download folder to free some space."
+                }
+            },
+            onDismiss = { packToImport = null },
+        )
+    }
+
+    transferMessage?.let { (messageTitle, text) -> InlineMessage(title = messageTitle, text = text, onConfirm = { transferMessage = null }) }
+
     if (showProgress || isFetchingTables) {
         Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.1f)).pointerInput(Unit) {})
 
@@ -523,7 +620,7 @@ fun LandingScreen(
         val displayProgress = if (isFetchingTables) fetchProgress else progress.value
         val displayStatus = if (isFetchingTables) fetchStatus else status.value
 
-        ProgressOverlay(title = displayTitle, progress = displayProgress, status = displayStatus, hazeState = hazeState)
+        ProgressOverlay(title = displayTitle, progress = displayProgress, status = displayStatus, onCancel = transfer?.let { job -> { job.cancel() } }, hazeState = hazeState)
     }
 
     errorMessage?.let { message ->

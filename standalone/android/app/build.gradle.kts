@@ -100,6 +100,7 @@ android {
             minSdk = 29
             // Optional display version (e.g. -PvrVersionName="Beta 0.40"), versionCode is unchanged
             project.findProperty("vrVersionName")?.let { versionName = it.toString() }
+            project.findProperty("vrVersionCode")?.let { versionCode = it.toString().toInt() }
             // Optional suffix to install a test build next to the released app (e.g. -PvrIdSuffix=".playable" -PvrAppName="VPinball Playable")
             project.findProperty("vrAppId")?.let { applicationId = it.toString() } // Public builds of a fork
             project.findProperty("vrIdSuffix")?.let { applicationIdSuffix = it.toString() }

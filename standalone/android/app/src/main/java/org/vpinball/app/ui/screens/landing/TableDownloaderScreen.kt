@@ -12,6 +12,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalFocusManager
@@ -169,6 +171,7 @@ fun TableDownloaderScreen(onClose: () -> Unit) {
 private fun SourceEditor(currentLink: String, onCancel: (() -> Unit)?, onAccepted: () -> Unit, modifier: Modifier = Modifier) {
     val state = rememberTextFieldState(currentLink)
     val clipboard = LocalClipboardManager.current
+    val focusRequester = remember { FocusRequester() }
     var error by remember { mutableStateOf("") }
     LaunchedEffect(state.text) { error = "" }
     fun accept() {
@@ -185,7 +188,8 @@ private fun SourceEditor(currentLink: String, onCancel: (() -> Unit)?, onAccepte
                 style = MaterialTheme.typography.bodyMedium,
             )
             Spacer(Modifier.height(12.dp))
-            WithVrKeyboard { OutlinedTextField(state = state, lineLimits = TextFieldLineLimits.SingleLine, modifier = Modifier.fillMaxWidth()) }
+            WithVrKeyboard { OutlinedTextField(state = state, lineLimits = TextFieldLineLimits.SingleLine, modifier = Modifier.fillMaxWidth().focusRequester(focusRequester)) }
+            LaunchedEffect(Unit) { focusRequester.requestFocus() } // Shows the cursor
             if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

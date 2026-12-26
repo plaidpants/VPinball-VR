@@ -2,6 +2,7 @@ package org.vpinball.app.ui.screens.landing
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.delete
-import androidx.compose.foundation.text.input.placeCursorAtEnd
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
@@ -27,17 +27,22 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.vpinball.app.BuildConfig
 import org.vpinball.app.ui.theme.DarkBlack
 import org.vpinball.app.ui.theme.DarkGrey
@@ -103,7 +108,7 @@ fun VrKeyboard(state: TextFieldState, onDone: () -> Unit, modifier: Modifier = M
         keyboardRows.forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 row.forEach { char -> Key(if (symbols.isNotEmpty() && !isUpper) char.lowercase() else char.toString()) { state.type(if (isUpper) char.toString() else char.lowercase()) } }
-                if (row == keyboardRows.first()) Key("Delete", width = 96.dp) { state.deleteLast() }
+                if (row == keyboardRows.first()) Key("Delete", width = 96.dp, repeats = true) { state.deleteBeforeCursor() }
             }
         }
         if (symbols.isNotEmpty()) {
@@ -115,26 +120,58 @@ fun VrKeyboard(state: TextFieldState, onDone: () -> Unit, modifier: Modifier = M
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Key("Clear", width = 96.dp) { state.clearText() }
-            Key("Space", width = 280.dp) { state.type(" ") }
+            Key("\u2190", width = 72.dp, repeats = true) { state.moveCursor(-1) }
+            Key("Space", width = 200.dp) { state.type(" ") }
+            Key("\u2192", width = 72.dp, repeats = true) { state.moveCursor(1) }
             Key("Done", width = 96.dp, color = Color.VpxRed, onClick = onDone)
         }
     }
 }
 
 private fun TextFieldState.type(text: String) = edit {
-    append(text)
-    placeCursorAtEnd()
+    val start = selection.min
+    replace(start, selection.max, text)
+    placeCursorBeforeCharAt(start + text.length)
 }
 
-private fun TextFieldState.deleteLast() = edit {
-    if (length > 0) delete(length - 1, length)
-    placeCursorAtEnd()
+private fun TextFieldState.deleteBeforeCursor() = edit {
+    val end = selection.max
+    val start = if (selection.collapsed) (end - 1).coerceAtLeast(0) else selection.min
+    delete(start, end)
+    placeCursorBeforeCharAt(start)
+}
+
+private fun TextFieldState.moveCursor(offset: Int) = edit {
+    val from = if (offset < 0) selection.min else selection.max
+    placeCursorBeforeCharAt(if (selection.collapsed) (from + offset).coerceIn(0, length) else from)
 }
 
 @Composable
-private fun Key(label: String, width: Dp = 52.dp, color: Color = Color.DarkGrey, onClick: () -> Unit) {
+private fun Key(label: String, width: Dp = 52.dp, color: Color = Color.DarkGrey, repeats: Boolean = false, onClick: () -> Unit) {
+    val action by rememberUpdatedState(onClick)
+    val input =
+        if (repeats) // While it is held
+            Modifier.pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        coroutineScope {
+                            val repeating = launch {
+                                action()
+                                delay(450)
+                                while (true) {
+                                    action()
+                                    delay(60)
+                                }
+                            }
+                            tryAwaitRelease()
+                            repeating.cancel()
+                        }
+                    }
+                )
+            }
+        else Modifier.focusProperties { canFocus = false }.clickable(onClick = onClick) // The text field keeps the focus, to show its cursor
     Box(
-        modifier = Modifier.widthIn(min = 40.dp).width(width).height(44.dp).clip(RoundedCornerShape(8.dp)).background(color).clickable(onClick = onClick),
+        modifier = Modifier.widthIn(min = 40.dp).width(width).height(44.dp).clip(RoundedCornerShape(8.dp)).background(color).then(input),
         contentAlignment = Alignment.Center,
     ) {
         Text(label, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1)

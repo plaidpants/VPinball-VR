@@ -227,28 +227,28 @@ fun TablesList(
                             )
                         }
                         LaunchedEffect(Unit) { focusRequester.requestFocus() }
-                    }
-                    if (!useVrKeyboard) Spacer(modifier = Modifier.padding(vertical = 16.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = { showRenameAlertDialog = false }) {
-                            Text(
-                                text = "Cancel",
-                                color = Color.VpxRed,
-                                fontSize = MaterialTheme.typography.titleMedium.fontSize,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                        Spacer(modifier = Modifier.padding(horizontal = 12.dp))
-                        TextButton(
-                            onClick = { acceptName() },
-                            enabled = renameName.text.isNotBlank(),
-                        ) {
-                            Text(
-                                text = "OK",
-                                color = if (renameName.text.isNotBlank()) Color.VpxRed else Color.Gray,
-                                fontSize = MaterialTheme.typography.titleMedium.fontSize,
-                                fontWeight = FontWeight.SemiBold,
-                            )
+                        Spacer(modifier = Modifier.padding(vertical = 4.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton(onClick = { showRenameAlertDialog = false }) {
+                                Text(
+                                    text = "Cancel",
+                                    color = Color.VpxRed,
+                                    fontSize = MaterialTheme.typography.titleMedium.fontSize,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            Spacer(modifier = Modifier.padding(horizontal = 12.dp))
+                            TextButton(
+                                onClick = { acceptName() },
+                                enabled = renameName.text.isNotBlank(),
+                            ) {
+                                Text(
+                                    text = "OK",
+                                    color = if (renameName.text.isNotBlank()) Color.VpxRed else Color.Gray,
+                                    fontSize = MaterialTheme.typography.titleMedium.fontSize,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
                         }
                     }
                 }

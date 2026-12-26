@@ -57,12 +57,7 @@ HitQuadtree::HitQuadtree()
    
 HitQuadtree::~HitQuadtree()
 {
-#ifndef USE_EMBREE
-   #ifdef QUADTREE_SSE_LEAFTEST
-      if (l_r_t_b_zl_zh)
-         _aligned_free(l_r_t_b_zl_zh);
-   #endif
-#else
+#ifdef USE_EMBREE
    if (m_scene)
       rtcReleaseScene(m_scene);
    rtcReleaseDevice(m_embree_device);
@@ -109,12 +104,6 @@ void HitQuadtree::Initialize()
       m_tmp1.resize(m_maxItems);
       m_tmp2.resize(m_maxItems);
 
-      #ifdef QUADTREE_SSE_LEAFTEST
-         if (l_r_t_b_zl_zh)
-            _aligned_free(l_r_t_b_zl_zh);
-         l_r_t_b_zl_zh = (float*)_aligned_malloc(sizeof(float) * ((m_maxItems + 3) & 0xFFFFFFFC) * 6, 16);
-      #endif
-
       m_nodes.clear();
       // Unfortunately, there is no a priori bound on the number of nodes in the tree. We just make
       // an educated guess on the maximum and truncate the subdivision if we run out of nodes.
@@ -148,7 +137,10 @@ void HitQuadtree::Initialize()
       m_threadPool->wait_until_nothing_in_flight();
    }
 
-   InitSseArrays();
+   #ifdef ENABLE_SSE_OPTIMIZATIONS
+      if (m_isForBalls)
+         m_bvh.Build(m_vho);
+   #endif
 
 #else
    if (m_scene)
@@ -213,37 +205,6 @@ HitQuadtreeNode* HitQuadtree::AllocFourNodes()
    }
 }
 #endif
-
-// build SSE boundary arrays of the local hit-object/m_vho HitRect list, generated for -full- list completely in the end!
-void HitQuadtree::InitSseArrays()
-{
-#ifdef QUADTREE_SSE_LEAFTEST
-   const unsigned int padded = (m_vho.size() + 3) & 0xFFFFFFFC;
-   if (l_r_t_b_zl_zh == nullptr)
-      l_r_t_b_zl_zh = (float*)_aligned_malloc(padded * 6 * sizeof(float), 16);
-
-   for (size_t j = 0; j < m_vho.size(); ++j)
-   {
-      const FRect3D& r = m_vho[j]->m_hitBBox;
-      l_r_t_b_zl_zh[j             ] = r.left;
-      l_r_t_b_zl_zh[j + padded    ] = r.right;
-      l_r_t_b_zl_zh[j + padded * 2] = r.top;
-      l_r_t_b_zl_zh[j + padded * 3] = r.bottom;
-      l_r_t_b_zl_zh[j + padded * 4] = r.zlow;
-      l_r_t_b_zl_zh[j + padded * 5] = r.zhigh;
-   }
-
-   for (size_t j = m_vho.size(); j < padded; ++j)
-   {
-      l_r_t_b_zl_zh[j             ] =  FLT_MAX;
-      l_r_t_b_zl_zh[j + padded    ] = -FLT_MAX;
-      l_r_t_b_zl_zh[j + padded * 2] =  FLT_MAX;
-      l_r_t_b_zl_zh[j + padded * 3] = -FLT_MAX;
-      l_r_t_b_zl_zh[j + padded * 4] =  FLT_MAX;
-      l_r_t_b_zl_zh[j + padded * 5] = -FLT_MAX;
-   }
-#endif
-}
 
 HitQuadtreeNode::HitQuadtreeNode()
 {
@@ -414,170 +375,27 @@ void HitQuadtreeNode::CreateNextLevel(HitQuadtree* const quadTree, const FRect& 
 // slot is not in the random time generator algorithm, it is offset by STATICTIME so not to compete with the fast moving
 // collisions
 
-#ifndef QUADTREE_SSE_LEAFTEST // Without SSE optimization
+#ifndef USE_EMBREE
 void HitQuadtree::HitTestBall(const HitBall* const pball, CollisionEvent& coll) const
 {
+   #ifdef ENABLE_SSE_OPTIMIZATIONS
+      if (m_isForBalls)
+      {
+         const bool reverse = (rand_mt_01() < 0.5f); // swaps test order randomly
+         m_bvh.Search(pball->m_d.m_pos, pball->HitRadiusSqr(), reverse,
+            [this, pball, &coll](const size_t index)
+            {
+               const HitObject* const pho = m_vho[index];
+               if (pball != pho) // ball can not hit itself
+                  DoHitTest(pball, pho, coll);
+            });
+         return;
+      }
+   #endif
+
    m_rootNode.HitTestBall(this, pball, coll);
 }
-
-#else // With SSE optimization
-void HitQuadtree::HitTestBall(const HitBall* const pball, CollisionEvent& coll) const
-{
-   const HitQuadtreeNode* stack[MAX_LEVEL];
-   unsigned int stackpos = 0;
-   stack[0] = nullptr; // sentinel
-
-   const HitQuadtreeNode* __restrict current = &m_rootNode;
-
-   const unsigned int padded = (m_vho.size() + 3) & 0xFFFFFFFC;
-
-   const __m128* __restrict const pL = (__m128*)l_r_t_b_zl_zh;
-   const __m128* __restrict const pR = (__m128*)(l_r_t_b_zl_zh + padded);
-   const __m128* __restrict const pT = (__m128*)(l_r_t_b_zl_zh + padded * 2);
-   const __m128* __restrict const pB = (__m128*)(l_r_t_b_zl_zh + padded * 3);
-   #ifndef DISABLE_ZTEST
-      const __m128* __restrict const pZl = (__m128*)(l_r_t_b_zl_zh + padded * 4);
-      const __m128* __restrict const pZh = (__m128*)(l_r_t_b_zl_zh + padded * 5);
-   #endif
-
-   // init SSE registers with ball bbox
-   const __m128 bleft = _mm_set1_ps(pball->m_hitBBox.left);
-   const __m128 bright = _mm_set1_ps(pball->m_hitBBox.right);
-   const __m128 btop = _mm_set1_ps(pball->m_hitBBox.top);
-   const __m128 bbottom = _mm_set1_ps(pball->m_hitBBox.bottom);
-   #ifndef DISABLE_ZTEST
-      const __m128 bzlow = _mm_set1_ps(pball->m_hitBBox.zlow);
-      const __m128 bzhigh = _mm_set1_ps(pball->m_hitBBox.zhigh);
-   #endif
-   const __m128 posx = _mm_set1_ps(pball->m_d.m_pos.x);
-   const __m128 posy = _mm_set1_ps(pball->m_d.m_pos.y);
-   #ifndef DISABLE_ZTEST
-      const __m128 posz = _mm_set1_ps(pball->m_d.m_pos.z);
-   #endif
-   const __m128 rsqr = _mm_set1_ps(pball->HitRadiusSqr());
-
-   const bool traversal_order = (rand_mt_01() < 0.5f); // swaps test order in leafs randomly
-   const int dt = traversal_order ? 1 : -1;
-
-   do
-   {
-      if (current->m_unique == nullptr || current->m_unique->IsCollidable()) // early out only if one unique hitable stored inside all of the subtree/current node that is also not collidable at the moment
-      {
-         if (current->m_items != 0) // does node contain hitables?
-         {
-            const unsigned int size = (current->m_start + current->m_items + 3) / 4;
-            const unsigned int start = traversal_order ? current->m_start / 4 : (size - 1);
-            const unsigned int end = traversal_order ? size : (current->m_start / 4 - 1);
-
-            // loop implements 4 collision checks at once
-            // (rc1.right >= rc2.left && rc1.bottom >= rc2.top && rc1.left <= rc2.right && rc1.top <= rc2.bottom && rc1.zlow <= rc2.zhigh && rc1.zhigh >= rc2.zlow)
-            for (unsigned int i = start; i != end; i += dt)
-            {
-               #ifdef DEBUGPHYSICS
-                  g_pplayer->m_physics->c_tested++; //!! +=4? or is this more fair?
-               #endif
-
-               // comparisons set bits if bounds miss. if all bits are set, there is no collision. otherwise continue comparisons
-               // bits set, there is a bounding box collision
-               __m128 cmp = _mm_cmpge_ps(bright, pL[i]);
-               int mask = _mm_movemask_ps(cmp);
-               if (mask == 0) continue;
-
-               cmp = _mm_cmple_ps(bleft, pR[i]);
-               mask &= _mm_movemask_ps(cmp);
-               if (mask == 0) continue;
-
-               cmp = _mm_cmpge_ps(bbottom, pT[i]);
-               mask &= _mm_movemask_ps(cmp);
-               if (mask == 0) continue;
-
-               cmp = _mm_cmple_ps(btop, pB[i]);
-               mask &= _mm_movemask_ps(cmp);
-               if (mask == 0) continue;
-
-               #ifndef DISABLE_ZTEST
-                  cmp = _mm_cmpge_ps(bzhigh, pZl[i]);
-                  mask &= _mm_movemask_ps(cmp);
-                  if (mask == 0) continue;
-
-                  cmp = _mm_cmple_ps(bzlow, pZh[i]);
-                  mask &= _mm_movemask_ps(cmp);
-                  if (mask == 0) continue;
-               #endif
-
-               // test actual sphere against box(es)
-               const __m128 zero = _mm_setzero_ps();
-               __m128 ex = _mm_add_ps(_mm_max_ps(_mm_sub_ps(pL[i], posx), zero), _mm_max_ps(_mm_sub_ps(posx, pR[i] ), zero));
-               __m128 ey = _mm_add_ps(_mm_max_ps(_mm_sub_ps(pT[i], posy), zero), _mm_max_ps(_mm_sub_ps(posy, pB[i] ), zero));
-               #ifndef DISABLE_ZTEST
-                  __m128 ez = _mm_add_ps(_mm_max_ps(_mm_sub_ps(pZl[i], posz), zero), _mm_max_ps(_mm_sub_ps(posz, pZh[i]), zero));
-               #endif
-               ex = _mm_mul_ps(ex, ex);
-               ey = _mm_mul_ps(ey, ey);
-               #ifndef DISABLE_ZTEST
-                  ez = _mm_mul_ps(ez, ez);
-                  const __m128 d = _mm_add_ps(_mm_add_ps(ex, ey), ez);
-               #else
-                  const __m128 d = _mm_add_ps(ex, ey);
-               #endif
-               const __m128 cmp2 = _mm_cmple_ps(d, rsqr);
-               const int mask2 = _mm_movemask_ps(cmp2);
-               if (mask2 == 0) continue;
-
-               // now there is at least one bbox collision
-               if ((mask2 & 1) != 0)
-               {
-                  HitObject* const pho = m_vho[i * 4];
-                  if (pball != pho) // ball can not hit itself
-                     DoHitTest(pball, pho, coll);
-               }
-               // array boundary checks for the rest not necessary as non-valid entries were initialized to keep these maskbits 0
-               if ((mask2 & 2) != 0 /*&& (i*4+1)<m_hitoct->m_num_items*/)
-               {
-                  HitObject* const pho = m_vho[i * 4 + 1];
-                  if (pball != pho) // ball can not hit itself
-                     DoHitTest(pball, pho, coll);
-               }
-               if ((mask2 & 4) != 0 /*&& (i*4+2)<m_hitoct->m_num_items*/)
-               {
-                  HitObject* const pho = m_vho[i * 4 + 2];
-                  if (pball != pho) // ball can not hit itself
-                     DoHitTest(pball, pho, coll);
-               }
-               if ((mask2 & 8) != 0 /*&& (i*4+3)<m_hitoct->m_num_items*/)
-               {
-                  HitObject* const pho = m_vho[i * 4 + 3];
-                  if (pball != pho) // ball can not hit itself
-                     DoHitTest(pball, pho, coll);
-               }
-            }
-         }
-
-         if (current->m_children != nullptr)
-         {
-            #ifdef DEBUGPHYSICS
-               g_pplayer->m_physics->c_traversed++;
-            #endif
-            const bool left = (pball->m_hitBBox.left <= current->m_vcenter.x);
-            const bool right = (pball->m_hitBBox.right >= current->m_vcenter.x);
-
-            if (pball->m_hitBBox.top <= current->m_vcenter.y) // Top
-            {
-               if (left)  stack[++stackpos] = current->m_children;
-               if (right) stack[++stackpos] = current->m_children+1;
-            }
-            if (pball->m_hitBBox.bottom >= current->m_vcenter.y) // Bottom
-            {
-               if (left)  stack[++stackpos] = current->m_children+2;
-               if (right) stack[++stackpos] = current->m_children+3;
-            }
-         }
-      }
-
-      current = stack[stackpos--];
-   } while (current); // stops when stackpos is 0 since we defined stack[0] to nullptr
-}
-#endif // SSE vs non SSE implementation
+#endif
 
 void HitQuadtreeNode::HitTestBall(const HitQuadtree* const quadTree, const HitBall* const pball, CollisionEvent& coll) const
 {

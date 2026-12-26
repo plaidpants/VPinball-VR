@@ -31,6 +31,7 @@ PhysicsEngine::PhysicsEngine(PinTable *const table)
    // Collect all hit objects
    const FRect3D tableBounds = g_pplayer->m_ptable->GetBoundingBox();
    m_hitoctree.SetBounds(FRect(tableBounds.left, tableBounds.right, tableBounds.top, tableBounds.bottom)); // Limit to table bounds as we don't expect to play outside of it
+   m_hitoctree.OptimizeForBalls();
    m_pendingHitObjects = &m_hitoctree.BeginReset();
    m_pendingHitObjects->clear();
    for (IEditable *const pe : table->GetParts())
@@ -52,6 +53,7 @@ PhysicsEngine::PhysicsEngine(PinTable *const table)
    PLOGI << "Initializing octree"; // For profiling
    m_hitoctree.EndReset();
    m_hitoctree.Finalize();
+   PLOGI << m_hitoctree.GetObjectCount() << " physics objects";
    m_pendingHitObjects = nullptr;
    #if !defined(NDEBUG) && defined(PRINT_DEBUG_COLLISION_TREE)
       m_hitoctree.DumpTree(0);

@@ -37,6 +37,8 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.awaitCancellation
@@ -82,7 +84,20 @@ val useVrKeyboard = BuildConfig.IS_VR
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun WithVrKeyboard(content: @Composable () -> Unit) {
-    if (useVrKeyboard) InterceptPlatformTextInput(interceptor = { _, _ -> awaitCancellation() }, content = content) else content()
+    if (!useVrKeyboard) {
+        content()
+        return
+    }
+    val windowInfo = LocalWindowInfo.current
+    val focusedWindowInfo = remember(windowInfo) { FocusedWindowInfo(windowInfo) }
+    CompositionLocalProvider(LocalWindowInfo provides focusedWindowInfo) {
+        InterceptPlatformTextInput(interceptor = { _, _ -> awaitCancellation() }, content = content)
+    }
+}
+
+/** The window of the menu never has the focus for Android, as it is on a virtual screen: text fields would not show their cursor, nor move it to where one points. */
+private class FocusedWindowInfo(windowInfo: WindowInfo) : WindowInfo by windowInfo {
+    override val isWindowFocused = true
 }
 
 private val keyboardRows = listOf("1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM")

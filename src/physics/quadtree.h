@@ -4,6 +4,7 @@
 
 #include "math/bbox.h"
 #include "physics/collide.h"
+#include "physics/HitBvh.h"
 
 //#define DISABLE_ZTEST // z values of the BBox of (objects within) a node can be constant over some traversal levels (as its a quadtree and not an octree!), so we could also just ignore z tests overall. This can lead to performance benefits on some tables ("flat" ones) and performance penalties on others (e.g. when a ball moves under detailed meshes)
 
@@ -50,6 +51,9 @@ public:
 
    void SetBounds(const FRect& bounds) { m_bounds = bounds; }
 
+   // To be called before setting the objects, for a tree on which HitTestBall is often called
+   void OptimizeForBalls() { m_isForBalls = true; }
+
    // Except for Update, bounds of hit objects are not updated and must be updated by the caller
    void Reset(const vector<HitObject*>& vho);
    void Insert(HitObject* ho);
@@ -87,8 +91,10 @@ private:
    std::mutex m_nodePoolMutex;
    HitQuadtreeNode* AllocFourNodes();
    
-   void InitSseArrays();
-   float* __restrict l_r_t_b_zl_zh = nullptr; // 4xSIMD rearranged BBox data, layout: 4xleft,4xright,4xtop,4xbottom,4xzlow,4xzhigh, 4xleft... ... ... the last entries are potentially filled with 'invalid' boxes for alignment/padding
+   bool m_isForBalls = false;
+   #ifdef ENABLE_SSE_OPTIMIZATIONS
+      HitBvh m_bvh;
+   #endif
 
    ThreadPool* m_threadPool = nullptr;
    vector<HitObject*> m_tmp1, m_tmp2;

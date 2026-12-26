@@ -158,8 +158,8 @@ class LandingScreenViewModel : ViewModel() {
 
         val sortedTables =
             when (order) {
-                TableListSortOrder.A_Z -> vpinballModel.tables.sortedBy { it.name }
-                TableListSortOrder.Z_A -> vpinballModel.tables.sortedByDescending { it.name }
+                TableListSortOrder.A_Z -> vpinballModel.tables.sortedBy { it.name.lowercase() }
+                TableListSortOrder.Z_A -> vpinballModel.tables.sortedByDescending { it.name.lowercase() }
             }
 
         vpinballModel.tables = sortedTables
@@ -190,7 +190,12 @@ class LandingScreenViewModel : ViewModel() {
     }
 
     private fun updateSingleTable(updatedTable: Table) {
-        vpinballModel.tables = vpinballModel.tables.map { if (it.uuid == updatedTable.uuid) updatedTable else it }
+        val tables = vpinballModel.tables.map { if (it.uuid == updatedTable.uuid) updatedTable else it }
+        vpinballModel.tables = // The name may have changed
+            when (_tableListSortOrder.value) {
+                TableListSortOrder.A_Z -> tables.sortedBy { it.name.lowercase() }
+                TableListSortOrder.Z_A -> tables.sortedByDescending { it.name.lowercase() }
+            }
         _filteredTables.update { tables -> tables.map { if (it.uuid == updatedTable.uuid) updatedTable else it } }
     }
 
@@ -198,8 +203,8 @@ class LandingScreenViewModel : ViewModel() {
         val combined = vpinballModel.tables + newTables
         val sortedTables =
             when (_tableListSortOrder.value) {
-                TableListSortOrder.A_Z -> combined.sortedBy { it.name }
-                TableListSortOrder.Z_A -> combined.sortedByDescending { it.name }
+                TableListSortOrder.A_Z -> combined.sortedBy { it.name.lowercase() }
+                TableListSortOrder.Z_A -> combined.sortedByDescending { it.name.lowercase() }
             }
 
         vpinballModel.tables = sortedTables
@@ -233,8 +238,8 @@ class LandingScreenViewModel : ViewModel() {
 
                     val sortedTables =
                         when (_tableListSortOrder.value) {
-                            TableListSortOrder.A_Z -> tables.sortedBy { it.name }
-                            TableListSortOrder.Z_A -> tables.sortedByDescending { it.name }
+                            TableListSortOrder.A_Z -> tables.sortedBy { it.name.lowercase() }
+                            TableListSortOrder.Z_A -> tables.sortedByDescending { it.name.lowercase() }
                         }.distinctBy { it.uuid }
 
                     withContext(Dispatchers.Main) {

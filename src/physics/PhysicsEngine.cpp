@@ -531,9 +531,18 @@ void PhysicsEngine::UpdatePhysics(uint64_t targetTimeUs)
    #ifdef ENABLE_JITTER_RECORDER
    if (const uint64_t now = usec(); now - updateStart > 4000)
    {
-      const size_t moving = std::ranges::count_if(g_pplayer->m_vball, [](const Ball* ball) { return !ball->m_hitBall.m_d.m_lockedInKicker; });
-      Jitter::Event("physics", std::format("[{} steps, {} iterations (max {}), {} contacts, {} balls ({} moving), often hit: {}]", m_slowCycle.cycles, m_slowCycle.iterations, m_slowCycle.maxIterations, m_slowCycle.contacts,
-         g_pplayer->m_vball.size(), moving, m_slowCycle.object && m_slowCycle.object->m_editable ? m_slowCycle.object->m_editable->GetName() : "-"s), updateStart, now);
+      size_t moving = 0;
+      Vertex3Ds position(0.f, 0.f, 0.f);
+      for (const Ball* const ball : g_pplayer->m_vball)
+         if (!ball->m_hitBall.m_d.m_lockedInKicker)
+         {
+            if (moving++ == 0)
+               position = ball->m_hitBall.m_d.m_pos;
+         }
+      const SlowCycle& c = m_slowCycle;
+      Jitter::Event("physics", std::format("[{} steps, {} iterations (max {}), {} contacts, {} balls ({} moving, first at {:.0f} {:.0f} {:.0f}), {} tests, mostly {}, search {:.1f} move {:.1f} react {:.1f} ms]", c.cycles, c.iterations,
+         c.maxIterations, c.contacts, g_pplayer->m_vball.size(), moving, position.x, position.y, position.z, c.tests, c.votes > 0 && c.mostTested ? c.mostTested->GetName() : "-"s, static_cast<double>(c.searchUs) * 1e-3,
+         static_cast<double>(c.moveUs) * 1e-3, static_cast<double>(c.reactUs) * 1e-3), updateStart, now);
    }
    #endif
 
@@ -551,6 +560,9 @@ void PhysicsEngine::PhysicsSimulateCycle(float dtime) // move physics forward to
 
    while (dtime > 0.f)
    {
+      #ifdef ENABLE_JITTER_RECORDER
+      const uint64_t searchStart = usec();
+      #endif
       // first find hits, if any +++++++++++++++++++++ 
       #ifdef DEBUGPHYSICS
          c_timesearch++;
@@ -673,8 +685,18 @@ void PhysicsEngine::PhysicsSimulateCycle(float dtime) // move physics forward to
 
       if (hittime > STATICTIME) StaticCnts = STATICCNTS; // allow more zeros next round
 
+      #ifdef ENABLE_JITTER_RECORDER
+      const uint64_t moveStart = usec();
+      m_slowCycle.searchUs += moveStart - searchStart;
+      #endif
+
       for (size_t i = 0; i < m_vmover.size(); i++)
          m_vmover[i]->UpdateDisplacements(hittime); // step 2: move the objects about according to velocities (spinner, gate, flipper, plunger, ball)
+
+      #ifdef ENABLE_JITTER_RECORDER
+      const uint64_t reactStart = usec();
+      m_slowCycle.moveUs += reactStart - moveStart;
+      #endif
 
       // find balls that need to be collided and script'ed (generally there will be one, but more are possible)
 
@@ -693,10 +715,6 @@ void PhysicsEngine::PhysicsSimulateCycle(float dtime) // move physics forward to
             g_pplayer->m_pactiveball = pball->m_pBall; // For script that wants the ball doing the collision
             #ifdef DEBUGPHYSICS
                c_collisioncnt++;
-            #endif
-            #ifdef ENABLE_JITTER_RECORDER
-            if (iterations == 20)
-               m_slowCycle.object = pho;
             #endif
             pho->Collide(pball->m_coll);                 //!!!!! 3) collision on active ball
             pball->m_coll.m_obj = nullptr;               // remove trial hit object pointer
@@ -802,6 +820,10 @@ void PhysicsEngine::PhysicsSimulateCycle(float dtime) // move physics forward to
                hitBall->m_angularmomentum *= damp;
             }
          }
+      #endif
+
+      #ifdef ENABLE_JITTER_RECORDER
+      m_slowCycle.reactUs += usec() - reactStart;
       #endif
 
       dtime -= hittime; //new delta .. i.e. time remaining

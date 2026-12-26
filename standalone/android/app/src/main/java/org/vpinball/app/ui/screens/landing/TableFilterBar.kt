@@ -82,9 +82,13 @@ fun WithVrKeyboard(content: @Composable () -> Unit) {
 
 private val keyboardRows = listOf("1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM")
 
-/** A small keyboard to search tables. */
+private val linkSymbols = listOf("-", "_", ".", "/", ":", "%")
+val nameSymbols = listOf("-", "_", ".", ",", "'", "&", "!", "(", ")")
+val addressSymbols = listOf("-", ".")
+
+/** A small keyboard. Without [symbols] it is meant for searching: upper and lower case are the same. */
 @Composable
-fun VrKeyboard(state: TextFieldState, onDone: () -> Unit, modifier: Modifier = Modifier, forLinks: Boolean = false) {
+fun VrKeyboard(state: TextFieldState, onDone: () -> Unit, modifier: Modifier = Modifier, forLinks: Boolean = false, symbols: List<String> = if (forLinks) linkSymbols else emptyList()) {
     var isUpper by remember { mutableStateOf(false) }
     Column(
         modifier =
@@ -98,15 +102,15 @@ fun VrKeyboard(state: TextFieldState, onDone: () -> Unit, modifier: Modifier = M
     ) {
         keyboardRows.forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                row.forEach { char -> Key(if (forLinks && !isUpper) char.lowercase() else char.toString()) { state.type(if (isUpper) char.toString() else char.lowercase()) } }
+                row.forEach { char -> Key(if (symbols.isNotEmpty() && !isUpper) char.lowercase() else char.toString()) { state.type(if (isUpper) char.toString() else char.lowercase()) } }
                 if (row == keyboardRows.first()) Key("Delete", width = 96.dp) { state.deleteLast() }
             }
         }
-        if (forLinks) {
+        if (symbols.isNotEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Key(if (isUpper) "abc" else "ABC", width = 96.dp) { isUpper = !isUpper }
-                listOf("-", "_", ".", "/", ":", "%").forEach { char -> Key(char) { state.type(char) } }
-                Key("https://", width = 110.dp) { state.type("https://") }
+                symbols.forEach { char -> Key(char) { state.type(char) } }
+                if (forLinks) Key("https://", width = 110.dp) { state.type("https://") }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

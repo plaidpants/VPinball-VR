@@ -20,6 +20,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -59,10 +62,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.tooling.preview.Preview
@@ -84,6 +85,10 @@ import org.vpinball.app.jni.VPinballPath
 import org.vpinball.app.jni.VPinballStorageMode
 import org.vpinball.app.ui.screens.common.InlineSheet
 import org.vpinball.app.ui.screens.common.RoundedCard
+import org.vpinball.app.ui.screens.landing.VrKeyboard
+import org.vpinball.app.ui.screens.landing.WithVrKeyboard
+import org.vpinball.app.ui.screens.landing.addressSymbols
+import org.vpinball.app.ui.screens.landing.useVrKeyboard
 import org.vpinball.app.ui.theme.VPinballTheme
 import org.vpinball.app.ui.theme.VpxRed
 
@@ -633,7 +638,7 @@ private fun IPAddressPortInputRow(
     validateAsIpAddress: Boolean = true,
 ) {
     var isDialogOpen by remember { mutableStateOf(false) }
-    var tempValue by remember { mutableStateOf(TextFieldValue(value)) }
+    val tempValue = rememberTextFieldState()
     val focusRequester = remember { FocusRequester() }
 
     fun isValidIpAddress(value: String): Boolean {
@@ -659,29 +664,34 @@ private fun IPAddressPortInputRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier =
                     Modifier.clickable {
-                        tempValue = TextFieldValue(value)
+                        tempValue.setTextAndPlaceCursorAtEnd(value)
                         isDialogOpen = true
                     },
             )
         }
 
         if (isDialogOpen) {
-            OutlinedTextField(
-                value = tempValue,
-                onValueChange = { tempValue = it },
-                colors =
-                    OutlinedTextFieldDefaults.colors(
-                        cursorColor = Color.VpxRed,
-                        selectionColors = TextSelectionColors(handleColor = Color.Transparent, backgroundColor = Color.VpxRed.copy(alpha = 0.5f)),
-                        focusedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    ),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
-            )
-            LaunchedEffect(Unit) {
-                tempValue = tempValue.copy(selection = TextRange(tempValue.text.length))
-                focusRequester.requestFocus()
+            val text = tempValue.text.toString()
+            val isValid = if (validateAsIpAddress) isValidIpAddress(text) else isValidPort(text)
+            fun accept() {
+                if (!isValid) return
+                onValueChange(text)
+                isDialogOpen = false
             }
+            WithVrKeyboard {
+                OutlinedTextField(
+                    state = tempValue,
+                    colors =
+                        OutlinedTextFieldDefaults.colors(
+                            cursorColor = Color.VpxRed,
+                            selectionColors = TextSelectionColors(handleColor = Color.Transparent, backgroundColor = Color.VpxRed.copy(alpha = 0.5f)),
+                            focusedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                )
+            }
+            LaunchedEffect(Unit) { focusRequester.requestFocus() }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = { isDialogOpen = false }) {
                     Text(
@@ -692,25 +702,18 @@ private fun IPAddressPortInputRow(
                     )
                 }
                 TextButton(
-                    onClick = {
-                        onValueChange(tempValue.text)
-                        isDialogOpen = false
-                    },
-                    enabled = if (validateAsIpAddress) isValidIpAddress(tempValue.text) else isValidPort(tempValue.text),
+                    onClick = { accept() },
+                    enabled = isValid,
                 ) {
                     Text(
                         text = "OK",
-                        color =
-                            if (validateAsIpAddress && isValidIpAddress(tempValue.text) || !validateAsIpAddress && isValidPort(tempValue.text)) {
-                                Color.VpxRed
-                            } else {
-                                Color.Gray
-                            },
+                        color = if (isValid) Color.VpxRed else Color.Gray,
                         fontSize = MaterialTheme.typography.titleMedium.fontSize,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
             }
+            if (useVrKeyboard) VrKeyboard(state = tempValue, onDone = { accept() }, modifier = Modifier.align(Alignment.CenterHorizontally), symbols = addressSymbols)
         }
     }
 }

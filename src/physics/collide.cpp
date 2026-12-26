@@ -614,6 +614,10 @@ void DoHitTest(const HitBall*const pball, const HitObject *const pho, CollisionE
       g_pplayer->m_physics->c_deepTested++; //!! atomic needed if USE_EMBREE
    #endif
 
+   #ifdef ENABLE_JITTER_RECORDER
+      g_pplayer->m_physics->CountTest(pho);
+   #endif
+
    CollisionEvent newColl;
    const float newtime = pho->HitTest(pball->m_d, coll.m_hittime, newColl);
    const bool validhit = ((newtime >= 0.f) && !sign(newtime) && (newtime <= coll.m_hittime));

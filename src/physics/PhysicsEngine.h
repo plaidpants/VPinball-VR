@@ -130,8 +130,18 @@ public:
    struct SlowCycle
    {
       unsigned int cycles = 0, iterations = 0, maxIterations = 0, contacts = 0;
-      const HitObject* object = nullptr; // One which was hit a lot of times during a single cycle
+      unsigned int tests = 0; // Objects close enough to a ball to be tested in detail
+      const IEditable* mostTested = nullptr; // Majority vote: the part these objects belong to, if there is a dominant one
+      unsigned int votes = 0;
+      uint64_t searchUs = 0, moveUs = 0, reactUs = 0; // Finding the next hit, moving, collisions and contacts
    } m_slowCycle;
+   void CountTest(const HitObject* const object)
+   {
+      m_slowCycle.tests++;
+      if (m_slowCycle.votes == 0)
+         m_slowCycle.mostTested = object->m_editable;
+      m_slowCycle.votes += m_slowCycle.mostTested == object->m_editable ? 1 : -1;
+   }
    #endif
    bool m_cycleGuardReported = false; // The progress guard of PhysicsSimulateCycle was hit (logged once)
 };

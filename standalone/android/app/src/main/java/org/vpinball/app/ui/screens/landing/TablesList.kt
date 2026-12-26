@@ -24,6 +24,9 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -44,9 +47,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.floor
@@ -82,6 +83,7 @@ fun TablesList(
     lazyGridState: LazyGridState = rememberLazyGridState(),
     lazyListState: LazyListState = rememberLazyListState(),
     availableHeightOverride: Dp? = null,
+    onEditName: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -89,7 +91,19 @@ fun TablesList(
     var currentTable by remember { mutableStateOf<Table?>(null) }
 
     var showRenameAlertDialog by remember { mutableStateOf(false) }
-    var renameName by remember { mutableStateOf(TextFieldValue("")) }
+    val renameName = rememberTextFieldState()
+    fun editName(table: Table) {
+        onEditName()
+        currentTable = table
+        renameName.setTextAndPlaceCursorAtEnd(table.name)
+        showRenameAlertDialog = true
+    }
+    fun acceptName() {
+        val name = renameName.text.toString().trim()
+        if (name.isEmpty()) return
+        onRename(currentTable!!, name)
+        showRenameAlertDialog = false
+    }
 
     var showTableImageSheet by remember { mutableStateOf(false) }
 
@@ -131,11 +145,7 @@ fun TablesList(
                             TableRowItem(
                                 table = table,
                                 onPlay = onPlay,
-                                onRename = {
-                                    currentTable = table
-                                    renameName = renameName.copy(text = table.name)
-                                    showRenameAlertDialog = true
-                                },
+                                onRename = { editName(table) },
                                 onTableImage = {
                                     currentTable = table
                                     showTableImageSheet = true
@@ -173,11 +183,7 @@ fun TablesList(
                                     TableGridItem(
                                         table = table,
                                         onPlay = onPlay,
-                                        onRename = {
-                                            currentTable = table
-                                            renameName = renameName.copy(text = table.name)
-                                            showRenameAlertDialog = true
-                                        },
+                                        onRename = { editName(table) },
                                         onTableImage = {
                                             currentTable = table
                                             showTableImageSheet = true
@@ -200,30 +206,29 @@ fun TablesList(
             // tracking context crashes (Window.setWindowManager casts to final WindowManagerImpl).
             Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f))) {
                 Column(
-                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 48.dp).widthIn(max = 480.dp),
+                    // With our keyboard: at the top, as the keyboard takes the bottom
+                    modifier = Modifier.align(if (useVrKeyboard) Alignment.TopCenter else Alignment.Center).padding(horizontal = 48.dp).widthIn(max = if (useVrKeyboard) 640.dp else 480.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     RoundedCard {
                         Text(text = "Rename Table", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Spacer(modifier = Modifier.padding(vertical = 12.dp))
-                        OutlinedTextField(
-                            value = renameName,
-                            onValueChange = { renameName = it },
-                            colors =
-                                OutlinedTextFieldDefaults.colors(
-                                    cursorColor = Color.VpxRed,
-                                    selectionColors = TextSelectionColors(handleColor = Color.Transparent, backgroundColor = Color.VpxRed.copy(alpha = 0.5f)),
-                                    focusedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                ),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
-                        )
-                        LaunchedEffect(Unit) {
-                            renameName = renameName.copy(selection = TextRange(renameName.text.length))
-                            focusRequester.requestFocus()
+                        Spacer(modifier = Modifier.padding(vertical = if (useVrKeyboard) 4.dp else 12.dp))
+                        WithVrKeyboard {
+                            OutlinedTextField(
+                                state = renameName,
+                                colors =
+                                    OutlinedTextFieldDefaults.colors(
+                                        cursorColor = Color.VpxRed,
+                                        selectionColors = TextSelectionColors(handleColor = Color.Transparent, backgroundColor = Color.VpxRed.copy(alpha = 0.5f)),
+                                        focusedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    ),
+                                lineLimits = TextFieldLineLimits.SingleLine,
+                                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                            )
                         }
+                        LaunchedEffect(Unit) { focusRequester.requestFocus() }
                     }
-                    Spacer(modifier = Modifier.padding(vertical = 16.dp))
+                    if (!useVrKeyboard) Spacer(modifier = Modifier.padding(vertical = 16.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                         TextButton(onClick = { showRenameAlertDialog = false }) {
                             Text(
@@ -235,10 +240,7 @@ fun TablesList(
                         }
                         Spacer(modifier = Modifier.padding(horizontal = 12.dp))
                         TextButton(
-                            onClick = {
-                                onRename(currentTable!!, renameName.text)
-                                showRenameAlertDialog = false
-                            },
+                            onClick = { acceptName() },
                             enabled = renameName.text.isNotBlank(),
                         ) {
                             Text(
@@ -250,6 +252,7 @@ fun TablesList(
                         }
                     }
                 }
+                if (useVrKeyboard) VrKeyboard(state = renameName, onDone = { acceptName() }, modifier = Modifier.align(Alignment.BottomCenter), symbols = nameSymbols)
             }
         }
 

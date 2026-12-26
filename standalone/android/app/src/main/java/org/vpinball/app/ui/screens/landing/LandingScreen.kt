@@ -528,6 +528,10 @@ fun LandingScreen(
                         lazyGridState = lazyGridState,
                         lazyListState = lazyListState,
                         availableHeightOverride = stableAvailableHeight,
+                        onEditName = { // Has its own keyboard
+                            showKeyboard = false
+                            focusManager.clearFocus()
+                        },
                     )
                 }
             }

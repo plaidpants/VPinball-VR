@@ -61,24 +61,27 @@ jobs:
       RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
       RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
   draft:
-    needs: [ check, build ]
+    needs: check
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v6
         with:
           sparse-checkout: docs/release-notes.md
           sparse-checkout-cone-mode: false
-      - uses: actions/download-artifact@v7
-        with:
-          path: apk
-          merge-multiple: true
       - name: Prepare a draft release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version }}
+          VERSION: 0.1-beta
+          RUN: 51871921988
+          COMMIT: c94dab522db222bd911fbba63ab6aa5fa7226888
         run: |
-          APK=$(find apk -type f | head -1)
-          sha256sum "$APK"
-          gh release create "v$VERSION-quest" "$APK" --target "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" --draft --prerelease --title "$APP_NAME $VERSION" --notes-file docs/release-notes.md
+          # Not with actions/download-artifact, which fails on a file which is not zipped again
+          IFS=$'\t' read -r ID NAME DIGEST < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/artifacts" --jq '.artifacts[] | select(.name | endswith(".apk")) | [.id, .name, .digest] | @tsv')
+          [[ -n "$ID" ]] || { echo "::error::The build has no APK"; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > "$NAME"
+          echo "${DIGEST#sha256:}  $NAME" | sha256sum -c
+          unzip -l "$NAME" | grep -q AndroidManifest.xml || { echo "::error::This is not an APK"; exit 1; }
+          gh release create "v$VERSION-quest" "$NAME" --target "$COMMIT" --repo "$GITHUB_REPOSITORY" --draft --prerelease --title "$APP_NAME $VERSION" --notes-file docs/release-notes.md

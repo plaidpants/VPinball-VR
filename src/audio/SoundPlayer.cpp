@@ -197,6 +197,38 @@ MA_API void vpx_node_uninit(ma_delay_node* pNode, const ma_allocation_callbacks*
 namespace VPX
 {
 
+void SoundCommandQueue::Worker::Loop(const char* name)
+{
+   SetThreadName(name);
+   set_denormals_flush_to_zero(); // FPU mode is per thread
+   std::unique_lock lock(mutex);
+   while (true)
+   {
+      wakeUp.wait(lock, [this]() { return stop || !commands.empty(); });
+      if (commands.empty())
+         return;
+      Command command = std::move(commands.front());
+      commands.pop_front();
+      lock.unlock();
+      command.run();
+      command.run = nullptr;
+      lock.lock();
+      if (--command.owner->m_pending == 0)
+         done.notify_all();
+   }
+}
+
+SoundCommandQueue::Worker& SoundCommandQueue::GetWorker(const bool isMusic)
+{
+   if (isMusic)
+   {
+      static Worker music("VPX.Music");
+      return music;
+   }
+   static Worker sounds("VPX.Sounds");
+   return sounds;
+}
+
 SoundPlayer* SoundPlayer::Create(const AudioPlayer* audioPlayer, Sound* sound)
 {
    // Decode and resample the sound on the ancillary thread as this is fairly heavy
@@ -212,15 +244,12 @@ SoundPlayer* SoundPlayer::Create(const AudioPlayer* audioPlayer, const string& f
 SoundPlayer::SoundPlayer(const AudioPlayer* audioPlayer, const string& filename)
    : m_audioPlayer(audioPlayer)
    , m_outputTarget(SoundOutTypes::SNDOUT_BACKGLASS)
-   , m_commandQueue(1)
+   , m_commandQueue(true)
    , m_callbackId(""s) // Music: no callback information as there is at most one music playing
 {
    Jitter::SoundPlayers(1);
-   m_commandQueue.enqueue([this, filename]()
+   m_commandQueue.Enqueue([this, filename]()
    {
-      SetThreadName("VPX.SoundPlayer ["s.append(filename).append(1, ']'));
-      set_denormals_flush_to_zero(); // FPU mode is per thread
-
       ma_engine* engine = m_audioPlayer->GetEngine(m_outputTarget);
       if (engine == nullptr)
          return;
@@ -267,16 +296,13 @@ SoundPlayer::SoundPlayer(const AudioPlayer* audioPlayer, const string& filename)
 SoundPlayer::SoundPlayer(const AudioPlayer* audioPlayer, Sound* sound)
    : m_audioPlayer(audioPlayer)
    , m_outputTarget(sound->GetOutputTarget())
-   , m_commandQueue(1)
+   , m_commandQueue(false)
    , m_callbackId(sound->GetName())
 {
    Jitter::SoundPlayers(1);
-   m_commandQueue.enqueue(
+   m_commandQueue.Enqueue(
       [this, sound]()
    {
-      SetThreadName("VPX.SoundPlayer ["s.append(sound->GetName()).append(1, ']'));
-      set_denormals_flush_to_zero(); // FPU mode is per thread
-
       ma_engine* engine = m_audioPlayer->GetEngine(m_outputTarget);
       if (engine == nullptr)
          return;
@@ -338,11 +364,12 @@ SoundPlayer::SoundPlayer(const AudioPlayer* audioPlayer, Sound* sound)
 SoundPlayer::~SoundPlayer()
 {
    Jitter::SoundPlayers(-1);
-   m_commandQueue.wait_until_empty();
-   m_commandQueue.wait_until_nothing_in_flight();
+   m_commandQueue.Wait();
    if (m_sound)
    {
       m_sound->endCallback = nullptr;
+      ma_sound_stop(m_sound.get());
+      m_commandQueue.Wait(); // The end callback may just have asked to start again
       ma_sound_stop(m_sound.get());
       ma_sound_uninit(m_sound.get());
    }
@@ -355,12 +382,12 @@ SoundPlayer::~SoundPlayer()
 void SoundPlayer::SetMainVolume(float backglassVolume, float playfieldVolume)
 {
    m_mainVolume = m_outputTarget == SNDOUT_BACKGLASS ? backglassVolume : playfieldVolume;
-   m_commandQueue.enqueue([this]() { ApplyVolume(); });
+   m_commandQueue.Enqueue([this]() { ApplyVolume(); });
 }
 
 void SoundPlayer::SetVolume(float volume) {
    m_soundVolume = volume;
-   m_commandQueue.enqueue([this]() { ApplyVolume(); });
+   m_commandQueue.Enqueue([this]() { ApplyVolume(); });
 }
 
 void SoundPlayer::ApplyVolume()
@@ -381,7 +408,7 @@ void SoundPlayer::ApplyVolume()
 
 void SoundPlayer::Play(float volume, const float randompitch, const int pitch, float pan, float frontRearFade, const int loopcount)
 {
-   m_commandQueue.enqueue([this, volume, randompitch, pitch, pan, frontRearFade, loopcount]()
+   m_commandQueue.Enqueue([this, volume, randompitch, pitch, pan, frontRearFade, loopcount]()
    {
       if (m_sound == nullptr)
          return;
@@ -443,7 +470,7 @@ void SoundPlayer::Play(float volume, const float randompitch, const int pitch, f
 
 void SoundPlayer::Pause()
 {
-   m_commandQueue.enqueue([this]()
+   m_commandQueue.Enqueue([this]()
    {
       if (m_sound)
          ma_sound_stop(m_sound.get());
@@ -452,7 +479,7 @@ void SoundPlayer::Pause()
 
 void SoundPlayer::Unpause()
 {
-   m_commandQueue.enqueue([this]()
+   m_commandQueue.Enqueue([this]()
    {
       if (m_sound)
          ma_sound_start(m_sound.get());
@@ -461,7 +488,7 @@ void SoundPlayer::Unpause()
 
 void SoundPlayer::Stop()
 {
-   m_commandQueue.enqueue([this]()
+   m_commandQueue.Enqueue([this]()
    {
       if (m_sound)
       {
@@ -481,7 +508,7 @@ float SoundPlayer::GetPosition() const
 
 void SoundPlayer::SetPosition(float pos)
 {
-   m_commandQueue.enqueue([this, pos]()
+   m_commandQueue.Enqueue([this, pos]()
    {
       if (m_sound)
          ma_sound_seek_to_second(m_sound.get(), pos);
@@ -523,7 +550,7 @@ void SoundPlayer::OnSoundEnd(void* pUserData, ma_sound* pSound)
    if (me->m_loopCount > 0)
       me->m_loopCount--;
    // Dispatch through the command queue since we can not restart the sound from the callback as the sound is still playing and command would be discarded
-   me->m_commandQueue.enqueue([pSound]() { ma_sound_start(pSound); });
+   me->m_commandQueue.Enqueue([pSound]() { ma_sound_start(pSound); });
 }
 
 }

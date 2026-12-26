@@ -29,6 +29,9 @@
 #include "ui/live/LiveUI.h"
 #include "ui/live/ingameui/HomePage.h"
 #include "ThreadPool.h"
+#ifdef __ANDROID__
+#include <malloc.h>
+#endif
 #include "tinyxml2/tinyxml2.h"
 #include "ui/win/codeview.h"
 #include "ui/win/PinTableWnd.h"
@@ -1233,6 +1236,11 @@ Player::Player(PinTable *const table, const PlayMode playMode)
    m_physics->StartPhysics();
 
    m_isLoading = false;
+
+#ifdef __ANDROID__
+   // Give back the memory which was only needed for loading: the headset regularly measures the memory of the app, and this blocks it longer when there is more
+   mallopt(M_PURGE, 0);
+#endif
 
    PLOGI << "Startup done"; // For profiling
 

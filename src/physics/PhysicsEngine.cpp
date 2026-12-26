@@ -352,6 +352,10 @@ void PhysicsEngine::UpdatePhysics(uint64_t targetTimeUs)
 
    g_pplayer->m_logicProfiler.EnterProfileSection(FrameProfiler::PROFILE_PHYSICS);
    uint64_t initial_time_usec = targetTimeUs;
+   #ifdef ENABLE_JITTER_RECORDER
+   m_slowCycle = {};
+   const uint64_t updateStart = usec();
+   #endif
 
    // DJRobX's crazy latency-reduction code
    uint64_t delta_frame = 0;
@@ -524,6 +528,15 @@ void PhysicsEngine::UpdatePhysics(uint64_t targetTimeUs)
    //g_pplayer->m_time_sec = (double)(max(initial_time_usec, m_curPhysicsFrameTime) - m_startTime_usec) / 1000000.0;
    // g_pplayer->m_time_msec = (uint32_t)((max(initial_time_usec, m_curPhysicsFrameTime) - m_startTime_usec) / 1000); // Not needed since PHYSICS_STEPTIME happens to be 1ms
 
+   #ifdef ENABLE_JITTER_RECORDER
+   if (const uint64_t now = usec(); now - updateStart > 4000)
+   {
+      const size_t moving = std::ranges::count_if(g_pplayer->m_vball, [](const Ball* ball) { return !ball->m_hitBall.m_d.m_lockedInKicker; });
+      Jitter::Event("physics", std::format("[{} steps, {} iterations (max {}), {} contacts, {} balls ({} moving), often hit: {}]", m_slowCycle.cycles, m_slowCycle.iterations, m_slowCycle.maxIterations, m_slowCycle.contacts,
+         g_pplayer->m_vball.size(), moving, m_slowCycle.object && m_slowCycle.object->m_editable ? m_slowCycle.object->m_editable->GetName() : "-"s), updateStart, now);
+   }
+   #endif
+
    g_pplayer->m_logicProfiler.ExitProfileSection();
 }
 
@@ -681,6 +694,10 @@ void PhysicsEngine::PhysicsSimulateCycle(float dtime) // move physics forward to
             #ifdef DEBUGPHYSICS
                c_collisioncnt++;
             #endif
+            #ifdef ENABLE_JITTER_RECORDER
+            if (iterations == 20)
+               m_slowCycle.object = pho;
+            #endif
             pho->Collide(pball->m_coll);                 //!!!!! 3) collision on active ball
             pball->m_coll.m_obj = nullptr;               // remove trial hit object pointer
 
@@ -725,6 +742,10 @@ void PhysicsEngine::PhysicsSimulateCycle(float dtime) // move physics forward to
       // At this point UpdateDisplacements() was already called, so the state is different
       // from that at HitTest(). However, contacts have zero relative velocity, so
       // hopefully nothing catastrophic has happened in the meanwhile.
+
+      #ifdef ENABLE_JITTER_RECORDER
+      m_slowCycle.contacts += static_cast<unsigned int>(m_contacts.size());
+      #endif
 
       // Maybe a two-phase setup where we first process only contacts, then only collisions
       // could also work.
@@ -788,6 +809,12 @@ void PhysicsEngine::PhysicsSimulateCycle(float dtime) // move physics forward to
       m_swap_ball_collision_handling = !m_swap_ball_collision_handling; // swap order of ball-ball collisions
 
    } // end physics loop
+
+   #ifdef ENABLE_JITTER_RECORDER
+   m_slowCycle.cycles++;
+   m_slowCycle.iterations += iterations;
+   m_slowCycle.maxIterations = max(m_slowCycle.maxIterations, iterations);
+   #endif
 }
 
 string PhysicsEngine::GetPerfInfo(bool resetMax)

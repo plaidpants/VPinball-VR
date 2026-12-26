@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "utils/JitterRecorder.h"
 #include "physics/kdtree.h"
 #include "physics/quadtree.h"
 #include "physics/AsyncDynamicQuadTree.h"
@@ -124,5 +125,13 @@ public:
    uint32_t c_tested;
    uint32_t c_deepTested;
 #endif
+   #ifdef ENABLE_JITTER_RECORDER
+   // To find what makes the simulation slower than real time
+   struct SlowCycle
+   {
+      unsigned int cycles = 0, iterations = 0, maxIterations = 0, contacts = 0;
+      const HitObject* object = nullptr; // One which was hit a lot of times during a single cycle
+   } m_slowCycle;
+   #endif
    bool m_cycleGuardReported = false; // The progress guard of PhysicsSimulateCycle was hit (logged once)
 };

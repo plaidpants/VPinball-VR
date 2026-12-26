@@ -3,7 +3,7 @@
 #pragma once
 
 #include "AudioPlayer.h"
-#include "ThreadPool.h"
+#include "SoundCommandQueue.h"
 
 struct ma_decoder;
 struct ma_sound;
@@ -53,7 +53,7 @@ private:
    std::unique_ptr<ma_sound> m_sound;
    std::unique_ptr<vpx_node> m_vpxMixNode;
 
-   mutable ThreadPool m_commandQueue; // Worker thread on which all commands are dispatched
+   SoundCommandQueue m_commandQueue; // All commands are dispatched on a shared thread
 
    const string m_callbackId;
    static void OnSoundEnd(void* pUserData, ma_sound* pSound);

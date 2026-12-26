@@ -12,6 +12,7 @@ set(VPX_SOURCES
    src/audio/AudioPlayer.h
    src/audio/AudioStreamPlayer.cpp
    src/audio/AudioStreamPlayer.h
+   src/audio/SoundCommandQueue.h
    src/audio/SoundPlayer.cpp
    src/audio/SoundPlayer.h
 

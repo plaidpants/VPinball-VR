@@ -255,8 +255,8 @@ PropEnum(PlayerVR, AskToTurnOn, "Enable VR"s, "Ask to turn on VR"s, int, 2, "Ena
 #endif
 PropEnum(PlayerVR, DisplayRefreshRate, "Headset Refresh Rate"s, "Refresh rate requested from the headset when supported. Lower rates give the renderer more time per frame and avoid reprojected frames on standalone headsets.\nAutomatic needs 'Automatic Resolution', and selects the fastest rate the table can hold"s, int, 0, "Runtime default"s, "72 Hz"s, "80 Hz"s, "90 Hz"s, "120 Hz"s, "Automatic (72 to 120 Hz)"s);
 PropFloatDyn(PlayerVR, Orientation, "View orientation"s, "VR view orientation"s, -180.f, 180.f, 0.f);
-PropFloatDyn(PlayerVR, TableX, "View Offset X"s, "VR view X offset"s, -100.f, 100.f, 0.f);
-PropFloatDyn(PlayerVR, TableY, "View Offset Y"s, "VR view Y offset"s, -100.f, 100.f, 0.f);
+PropFloatDyn(PlayerVR, TableX, "View Offset X"s, "VR view X offset"s, -500.f, 500.f, 0.f);
+PropFloatDyn(PlayerVR, TableY, "View Offset Y"s, "VR view Y offset"s, -500.f, 500.f, 0.f);
 PropFloatDyn(PlayerVR, TableZ, "View Offset Z"s, "VR view Z offset"s, -100.f, 100.f, 0.f);
 PropFloatDyn(PlayerVR, TablePitch, "Table Vertical Angle"s, "VR table tilt around the lockbar"s, -45.f, 45.f, 0.f);
 PropFloatDyn(PlayerVR, TableYaw, "Table Horizontal Angle"s, "VR table rotation around its center"s, -180.f, 180.f, 0.f);

@@ -1875,6 +1875,9 @@ void Renderer::RenderItem(IEditable* const editable, bool isNoBackdrop)
       || (editable->GetPartGroup() != nullptr && ((editable->GetPartGroup()->GetPlayerModeVisibilityMask() & m_visibilityMask) == 0))) // Apply player mode visibility mask
       return;
 
+   if (g_pplayer->m_vrHideScene)
+      return;
+
    // The VR room of the table is not rendered when hidden by the user, and in mixed reality where it would hide the real room
    if ((m_vrApplyColorKey || g_pplayer->m_vrHideRoom) && g_pplayer->IsVRRoomPart(editable))
       return;

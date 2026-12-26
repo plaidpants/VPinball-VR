@@ -66,12 +66,15 @@ private:
    bool m_isBuildingPage = false;
    void ClearItems();
 
+protected:
    // Open/Close animations
    // -1.f = closed, 0.f = opened, 1.f = appearing
    float m_openAnimPos = -1.f;
    float m_openAnimStart = -1.f;
    float m_openAnimTarget = -1.f;
    float m_openAnimElapsed = 0.f;
+
+private:
 
    ImVec2 m_windowPos = ImVec2(0.f, 0.f);
    ImVec2 m_windowSize = ImVec2(0.f, 0.f);

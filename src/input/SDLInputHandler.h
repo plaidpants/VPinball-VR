@@ -278,6 +278,7 @@ private:
          UNKNOWN,
          PINSCAPE,
          ARCADE2TV_XR_PINBALL,
+         ARCADE2TV_XR_ANDROID,
          SKIP,
       } identified;
       const int nAxis = SDL_GetNumJoystickAxes(joystick);
@@ -288,6 +289,15 @@ private:
          { { 0x03, 0x00, 0xfa, 0x67, 0x5e, 0x04, 0x00, 0x00, 0x8e, 0x02, 0x00, 0x00, 0x40, 0x03, 0x78, 0x01 } }, // Arcade2TV-XR Wired Arcade mode P1 (green) & Pinball mode (purple)
          { { 0x03, 0x00, 0xba, 0x66, 0x5e, 0x04, 0x00, 0x00, 0x8e, 0x02, 0x00, 0x00, 0x40, 0x03, 0x78, 0x01 } }, // Arcade2TV-XR Wired Arcade mode P2 (green) & Pinball mode (purple)
       };
+      PLOGI << std::format("Joystick '{}': vendor {:04x}, product {:04x}, GUID {}", sdlJoyName, SDL_GetJoystickVendor(joystick), SDL_GetJoystickProduct(joystick), strGuid);
+      #ifdef __ANDROID__
+      if (SDL_GetJoystickVendor(joystick) == 0x045e && SDL_GetJoystickProduct(joystick) == 0x028e)
+      { // Arcade2TV-XR Pinball mode (purple) is reported as a wired XBox 360 controller, and Android does not give more: the user confirms it (see ArcadeControllerPage)
+         identified = ARCADE2TV_XR_ANDROID;
+         joyName = std::format("X-Arcade #{}", idIndex);
+      }
+      else
+      #endif
       if (sdlJoyName.starts_with("mjrnet Pinscape Controller"s) && nAxis >= 6)
       { // Pinscape & Pinscape Pico
          identified = PINSCAPE;
@@ -447,6 +457,69 @@ private:
                // - ControllerCabYOffset = -22.5
                // - ControllerLockbarScale = 1.66
                // and nudge needs the filter to be enabled (8 bit accelerometer without automatic calibration)
+            });
+         break;
+
+      case ARCADE2TV_XR_ANDROID:
+         // Same device, but Android has other numbers for the buttons and axes: it follows the names of the gamepad buttons instead of the order of
+         // the device. Positions are the ones of the pinball mode (purple), named by bank (left/right) and number: 1,2,3 / 4,5,6 / 7,8
+         m_pininput.RegisterElementName(deviceId, true, 0x0200, "Left Stick X / Nudge X");
+         m_pininput.RegisterElementName(deviceId, true, 0x0201, "Left Stick Y / Nudge Y");
+         m_pininput.RegisterElementName(deviceId, true, 0x0202, "Right Stick X");
+         m_pininput.RegisterElementName(deviceId, true, 0x0203, "Right Stick Y / Plunger");
+         m_pininput.RegisterElementName(deviceId, true, 0x0204, "L7");
+         m_pininput.RegisterElementName(deviceId, true, 0x0205, "L8");
+         m_pininput.RegisterElementName(deviceId, false, 0, "L4 / R4");
+         m_pininput.RegisterElementName(deviceId, false, 1, "L5");
+         m_pininput.RegisterElementName(deviceId, false, 2, "L1");
+         m_pininput.RegisterElementName(deviceId, false, 3, "L2");
+         m_pininput.RegisterElementName(deviceId, false, 4, "R1");
+         m_pininput.RegisterElementName(deviceId, false, 5, "Top left (menu)");
+         m_pininput.RegisterElementName(deviceId, false, 6, "Top right (start)");
+         m_pininput.RegisterElementName(deviceId, false, 7, "R3");
+         m_pininput.RegisterElementName(deviceId, false, 8, "R6");
+         m_pininput.RegisterElementName(deviceId, false, 9, "Left Flipper / L3");
+         m_pininput.RegisterElementName(deviceId, false, 10, "Right Flipper / L6");
+         m_pininput.RegisterElementName(deviceId, false, 11, "R2");
+         m_pininput.RegisterElementName(deviceId, false, 12, "R5");
+         m_pininput.RegisterElementName(deviceId, false, 13, "R7");
+         m_pininput.RegisterElementName(deviceId, false, 14, "R8");
+         m_pininput.SetArcadeController(deviceId);
+         m_pininput.SetDeviceDefaultMapping(deviceId,
+            [this, deviceId](InputManager::MappingSetupHandler& map)
+            {
+               map.MapAction(ButtonMapping::Create(deviceId, 9), m_pininput.GetLeftFlipperActionId());
+               map.MapAction(ButtonMapping::Create(deviceId, 9), m_pininput.GetStagedLeftFlipperActionId());
+               map.MapAction(ButtonMapping::Create(deviceId, 10), m_pininput.GetRightFlipperActionId());
+               map.MapAction(ButtonMapping::Create(deviceId, 10), m_pininput.GetStagedRightFlipperActionId());
+               map.MapAction(ButtonMapping::Create(deviceId, 2), m_pininput.GetLeftMagnaActionId());
+               map.MapAction(ButtonMapping::Create(deviceId, 4), m_pininput.GetRightMagnaActionId());
+               map.MapAction(ButtonMapping::Create(deviceId, 5), m_pininput.GetAddCreditActionId(0));
+               map.MapAction(ButtonMapping::Create(deviceId, 3), m_pininput.GetAddCreditActionId(0)); // Also here, as the headset may keep the menu button for itself
+               map.MapAction(ButtonMapping::Create(deviceId, 6), m_pininput.GetStartActionId());
+               map.MapAction(ButtonMapping::Create(deviceId, 11), m_pininput.GetLaunchBallActionId());
+               map.MapAction(ButtonMapping::Create(deviceId, 8), m_pininput.GetLaunchBallActionId());
+               map.MapAction(ButtonMapping::Create(deviceId, 1), m_pininput.GetVRControllerViewCenteringActionId());
+               map.MapAction(ButtonMapping::Create(deviceId, 0), m_pininput.GetVRViewUpActionId());
+               map.MapAction(ButtonMapping::Create(deviceId, 0x0204, 0.5f), m_pininput.GetVRViewDownActionId());
+               map.MapAction(ButtonMapping::Create(deviceId, 0x0205, 0.5f), m_pininput.GetOpenInGameUIActionId());
+               map.MapAction(ButtonMapping::Create(deviceId, 14), m_pininput.GetOpenInGameUIActionId());
+               map.MapAction(ButtonMapping::Create(deviceId, 7), m_pininput.GetVolumeUpActionId());
+               map.MapAction(ButtonMapping::Create(deviceId, 12), m_pininput.GetVolumeDownActionId());
+               // Menus are not mapped to the left stick, since it also moves with the nudge sensor
+               map.MapAction(ButtonMapping::Create(deviceId, 2), m_pininput.GetUIUpActionId());
+               map.MapAction(ButtonMapping::Create(deviceId, 4), m_pininput.GetUIDownActionId());
+               map.MapAction(ButtonMapping::Create(deviceId, 9), m_pininput.GetUILeftActionId());
+               map.MapAction(ButtonMapping::Create(deviceId, 10), m_pininput.GetUIRightActionId());
+               std::unique_ptr<PlungerSensor> plunger = std::make_unique<PlungerSensor>(&m_pininput);
+               plunger->GetPositionSensor()->SetMapping(SensorMapping::Create(deviceId, 0x0203, SensorMapping::Type::Position));
+               map.MapPlunger(std::move(plunger));
+               std::unique_ptr<VPX::Physics::GamepadNudge> nudge = std::make_unique<VPX::Physics::GamepadNudge>(&m_pininput);
+               nudge->GetXSensor().SetMapping(SensorMapping::Create(deviceId, 0x0200, SensorMapping::Type::Acceleration));
+               nudge->GetXSensor().GetMapping().SetScale(0.2f);
+               nudge->GetYSensor().SetMapping(SensorMapping::Create(deviceId, 0x0201, SensorMapping::Type::Acceleration));
+               nudge->GetYSensor().GetMapping().SetScale(0.2f);
+               map.MapNudge(std::move(nudge));
             });
          break;
 

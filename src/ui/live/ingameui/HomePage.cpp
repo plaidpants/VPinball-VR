@@ -74,6 +74,15 @@ void HomePage::BuildPage()
             RequestRebuild();
          }));
 
+   #ifdef ENABLE_XR
+   if (g_isMobile && m_player->m_vrDevice)
+   {
+      const uint16_t arcade = m_player->m_pininput.GetArcadeController();
+      if (arcade != InputManager::NoDevice && m_player->m_pininput.IsDeviceMapped(arcade))
+         AddItem(std::make_unique<InGameUIItem>("Align with X-Arcade"s, "Select to place the table on your X-Arcade again"s, "arcade/align"s));
+   }
+   #endif
+
    // Quit the table, at the top of the menu (with the quick switches) as it is the most used action on standalone devices
    if (g_isMobile)
       AddItem(std::make_unique<InGameUIItem>("Quit Table"s, "Select to leave this table and go back to the table list"s,

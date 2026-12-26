@@ -129,6 +129,7 @@
 
 #include "parts/PartGroup.h"
 #include <atomic>
+#include <mutex>
 #include "VRUIPanel.h"
 #include "VRAutoResolution.h"
 #include "VRViewMargin.h"
@@ -241,6 +242,19 @@ public:
    void EnableControllerViewCentering(bool enable) { m_controllerViewCentering = enable; }
    bool IsControllerViewCenteringEnabled() const { return m_controllerViewCentering; }
 
+   // Guided placement of the table on an arcade controller which has holders for the VR controllers (see ArcadeControllerPage)
+   struct ControllerPose
+   {
+      bool tracked = false; // Seen by the headset (or by its own sensors), so the position can be trusted
+      Vertex3Ds position; // Tracking space, in meters
+   };
+   void EnableControllerTracking(const bool enable) { m_trackControllers = enable; }
+   void GetControllerPoses(ControllerPose& left, ControllerPose& right) const;
+   bool AreControllersSwapped() const { return m_controllersSwapped; } // Left one on the right, as seen by the player
+   // Place the table once, from the positions of the controllers in their holders. Not persisted until SaveArcadePlacement
+   void PlaceTableFromControllers(const Vertex3Ds& leftPos, const Vertex3Ds& rightPos);
+   void SaveArcadePlacement();
+
    // View adjust modes: while enabled, the controller sticks adjust the view instead of being sent to the game
    enum class ViewAdjustMode : uint8_t
    {
@@ -304,6 +318,10 @@ private:
    
    bool m_headsetViewCentering = false;
    bool m_controllerViewCentering = false;
+   std::atomic<bool> m_trackControllers = false;
+   mutable std::mutex m_controllerPoseMutex;
+   ControllerPose m_controllerPoses[2]; // left, right
+   std::atomic<bool> m_controllersSwapped = false;
    bool m_lockbarSetByControllers = false; // Lockbar size/height were overriden by controller view centering (restored from settings on recentering)
    ViewAdjustMode m_viewAdjustMode = ViewAdjustMode::None;
    XrSpace m_leftControllerSpace = XR_NULL_HANDLE;

@@ -333,6 +333,7 @@ public:
    int m_vrRoomBeforeMixedReality = INT_MIN; // Table VR room to restore when leaving mixed reality (INT_MIN if unchanged)
    ankerl::unordered_dense::set<const IEditable *> m_vrRoomParts; // Parts hidden in mixed reality, see IsVRRoomPart
    bool m_vrRoomPartsValid = false;
+   bool m_vrHideScene = false; // Show only the real room and the UI, while placing the controllers in the holders of an arcade controller
    bool m_vrHideRoom = false; // User setting (PlayerVR.HideRoom): show only the machine, without the VR room of the table
    bool m_implicitVRBackglassUserEnabled = false; // User setting (PlayerVR.AddBackglass): show the standard VR backglass, if something renders in it
    bool m_vrDesktopBackdropBackglass = false; // The table can show its desktop backdrop (image & EM reels) on the implicit VR backglass (table not designed for VR)

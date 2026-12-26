@@ -260,6 +260,44 @@ void InputManager::ApplyDefaultDeviceMapping(uint16_t deviceId)
    m_inputDevices[deviceId].m_defaultMapping(apply);
 }
 
+bool InputManager::s_arcadeControllerDeclined = false;
+
+uint16_t InputManager::GetArcadeController() const
+{
+   const auto it = std::ranges::find_if(m_inputDevices, [](const DeviceDef& device) { return device.m_connected && device.m_isArcadeController; });
+   return it == m_inputDevices.end() ? NoDevice : it->m_id;
+}
+
+uint16_t InputManager::GetVRControllerDevice() const
+{
+   const auto it = std::ranges::find_if(m_inputDevices, [](const DeviceDef& device) { return device.m_connected && device.m_type == DeviceType::VRController; });
+   return it == m_inputDevices.end() ? NoDevice : it->m_id;
+}
+
+void InputManager::ApplyArcadeControllerLayout(uint16_t deviceId)
+{
+   assert(deviceId < m_inputDevices.size());
+   if (!m_inputDevices[deviceId].m_defaultMapping)
+      return;
+   ApplyDefaultDeviceMapping(deviceId);
+   SaveDevicesToSettings();
+   g_app->m_settings.Save();
+   PLOGI << "Layout applied for " << m_inputDevices[deviceId].m_name;
+}
+
+void InputManager::SetRawInputOnly(bool enable)
+{
+   if (m_rawInputOnly == enable)
+      return;
+   m_rawInputOnly = enable;
+   if (enable)
+      return;
+   // The changes of the axes were not reported meanwhile
+   for (const auto& [deviceId, state] : m_rawStates)
+      for (const auto& [axisId, position] : std::map(state.axes))
+         PushAxisEvent(deviceId, axisId, usec() * 1000ULL, position);
+}
+
 void InputManager::LoadDevicesFromSettings()
 {
    const Settings& settings = g_app->m_settings;
@@ -502,6 +540,21 @@ void InputManager::ProcessInput()
             device.m_hasPendingLayoutApply = false;
          }
 #ifdef __ANDROID__
+         else if (m_player->IsVR() && device.m_isArcadeController)
+         {
+            // Open the guided setup, unless it was already done
+            if (!m_arcadeControllerProposed && !s_arcadeControllerDeclined && !IsDeviceMapped(device.m_id))
+            {
+               if (m_player->m_overall_frames < 60 || !m_player->m_liveUI || m_player->m_liveUI->IsOpened())
+               {
+                  m_hasPendingLayoutApply = true;
+                  continue;
+               }
+               m_arcadeControllerProposed = true;
+               m_player->m_liveUI->OpenInGameUI("arcade/detected"s);
+            }
+            device.m_hasPendingLayoutApply = false;
+         }
          else if (m_player->IsVR())
          {
             // On standalone headsets (Meta Quest), the tracked controllers are also exposed by Android as generic gamepads.
@@ -517,7 +570,7 @@ void InputManager::ProcessInput()
    {
       for (auto& device : m_inputDevices)
       {
-         if (device.m_hasPendingLayoutApply)
+         if (device.m_hasPendingLayoutApply && !device.m_isArcadeController)
          {
             const uint16_t deviceId = device.m_id;
             const auto noAutoLayoutId = Settings::GetRegistry().GetPropertyId("Input"s, "Device." + device.m_settingsId + ".NoAutoLayout").value();
@@ -556,6 +609,10 @@ void InputManager::PushButtonEvent(uint16_t deviceId, uint16_t buttonId, uint64_
 
    // Discard keyboard events when the UI is capturing the keyboard (e.g. for control input)
    if (deviceId == m_keyboardDeviceId && ImGui::GetIO().WantCaptureKeyboard)
+      return;
+
+   m_rawStates[deviceId].buttons[buttonId] = isPressed;
+   if (m_rawInputOnly && isPressed && !(m_inputDevices[deviceId].m_type == DeviceType::VRController && (buttonId == 2 || buttonId == 11)))
       return;
 
    uint32_t id = deviceId << 16 | buttonId;
@@ -597,6 +654,10 @@ void InputManager::PushAxisEvent(uint16_t deviceId, uint16_t axisId, uint64_t ti
 
    // Discard input events until the player has been running for a few frames to avoid triggering actions during table startup
    if (m_player->m_overall_frames < 5)
+      return;
+
+   m_rawStates[deviceId].axes[axisId] = position;
+   if (m_rawInputOnly)
       return;
 
    uint32_t id = deviceId << 16 | axisId;
@@ -998,8 +1059,14 @@ void InputManager::CreateInputActions()
    auto vrControllerCalibration = AddAction(std::make_unique<InputAction>(this, "VRControllerCalibration"s, "Align VR view using controllers"s, ""s,
       [this](InputAction& action, bool wasPressed, bool isPressed)
       {
+         #ifdef __ANDROID__
+         // Guided on standalone headsets
+         if (isPressed && !wasPressed && m_player->IsVR() && !m_player->m_liveUI->IsOpened())
+            m_player->m_liveUI->OpenInGameUI("arcade/align"s);
+         #else
          if (isPressed && m_player->IsVR())
             m_player->m_vrDevice->EnableControllerViewCentering(!m_player->m_vrDevice->IsControllerViewCenteringEnabled());
+         #endif
       }));
    m_vrControllerViewCenteringActionId = vrControllerCalibration->GetActionId();
    m_vrViewAdjustActionId = AddAction(std::make_unique<InputAction>(this, "VRViewAdjust"s, "Adjust VR table size and distance"s, ""s,

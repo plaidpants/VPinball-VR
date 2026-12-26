@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include <map>
+
 #include <SDL3/SDL.h>
 #include <mutex>
 
@@ -108,6 +110,26 @@ public:
    uint16_t GetKeyboardDeviceId() const { return m_keyboardDeviceId; }
    uint16_t GetMouseDeviceId() const { return m_mouseDeviceId; }
    vector<uint16_t> GetAllDevices() const;
+
+   // Arcade controller with holders for the VR controllers (X-Arcade Arcade2TV-XR): its setup is guided by ArcadeControllerPage
+   static constexpr uint16_t NoDevice = 0xFFFF;
+   void SetArcadeController(uint16_t deviceId) { m_inputDevices[deviceId].m_isArcadeController = true; }
+   uint16_t GetArcadeController() const; // Connected one, or NoDevice
+   void ApplyArcadeControllerLayout(uint16_t deviceId);
+   void DeclineArcadeController() { s_arcadeControllerDeclined = true; } // Do not propose it again until the application is restarted
+
+   // Raw state of the devices, whatever they are mapped to
+   struct RawState
+   {
+      std::map<uint16_t, bool> buttons;
+      std::map<uint16_t, float> axes;
+      bool IsPressed(const uint16_t id) const { const auto it = buttons.find(id); return it != buttons.end() && it->second; }
+      float GetAxis(const uint16_t id) const { const auto it = axes.find(id); return it == axes.end() ? 0.f : it->second; }
+   };
+   const RawState& GetRawState(uint16_t deviceId) { return m_rawStates[deviceId]; }
+   uint16_t GetVRControllerDevice() const; // Connected one, or NoDevice
+   // While enabled, inputs do not trigger any action, except the menu and B buttons of the VR controllers which leave the page
+   void SetRawInputOnly(bool enable);
    vector<uint32_t> GetAllAxis() const;
 
    void ProcessInput();
@@ -273,10 +295,15 @@ private:
       };
       ankerl::unordered_dense::map<uint16_t, ElementDef> m_buttonOrAxisNames;
 
+      bool m_isArcadeController = false;
       bool m_hasPendingLayoutApply = false;
       std::function<void(MappingSetupHandler&)> m_defaultMapping;
    };
    vector<DeviceDef> m_inputDevices;
+   std::map<uint16_t, RawState> m_rawStates;
+   bool m_rawInputOnly = false;
+   bool m_arcadeControllerProposed = false; // Only once per table
+   static bool s_arcadeControllerDeclined; // Until the application is closed
    const uint16_t m_keyboardDeviceId;
    const uint16_t m_mouseDeviceId;
    bool m_hasPendingLayoutApply = false;

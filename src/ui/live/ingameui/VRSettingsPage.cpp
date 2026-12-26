@@ -174,6 +174,13 @@ void VRSettingsPage::BuildPage()
 #ifdef ENABLE_XR
    AddItem(std::make_unique<InGameUIItem>(InGameUIItem::LabelType::Header, "Cabinet positioning using controllers"s));
 
+   if (g_isMobile)
+   {
+      AddItem(std::make_unique<InGameUIItem>("Set up X-Arcade"s, "Connect an X-Arcade Arcade2TV-XR and place the table on it"s, "arcade/connect"s));
+      AddItem(std::make_unique<InGameUIItem>("Align table with controllers"s, "Place the table from the position of both controllers, for example in the holders of an arcade controller"s, "arcade/align"s));
+      AddItem(std::make_unique<InGameUIItem>("Test inputs"s, "Show the buttons and axes which are received from game controllers"s, "arcade/inputs"s));
+   }
+
    // TODO this property is directly persisted. It does not follow the overall UI design: App/Table/Live state => Implement live state (will also enable table override)
    AddItem(std::make_unique<InGameUIItem>( //
       Settings::m_propPlayerVR_ControllerCabYOffset, 1.f, "%4.1f cm"s, //

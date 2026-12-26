@@ -117,6 +117,9 @@ inline static void XrPosef_ToMatrix3D(Matrix3D* result, const XrPosef* pose)
 
 
 
+// Distance between the bottom of the playfield and the border of the lockbar, in centimeters
+static constexpr float LockbarToPlayfield = 5.f;
+
 VRDevice::VRDevice(const Settings& settings)
 {
       // Scene offset (vertical rotation and horizontal shift)
@@ -1285,7 +1288,27 @@ void VRDevice::RenderFrame(RenderDevice* rd, const std::function<void(RenderTarg
 
          // Fixed value of 5 cm between playfield bottom and lockbar border
          // We could (should ?) make this a table data but this does not vary that much so this seems fine for the time being
-         constexpr float lockbarToPlayfield = 5.f;
+         constexpr float lockbarToPlayfield = LockbarToPlayfield;
+
+         if (m_trackControllers)
+         {
+            const std::lock_guard lock(m_controllerPoseMutex);
+            const XrSpace spaces[2] = { m_leftControllerSpace, m_rightControllerSpace };
+            for (int hand = 0; hand < 2; hand++)
+            {
+               XrSpaceLocation location { XR_TYPE_SPACE_LOCATION };
+               constexpr XrSpaceLocationFlags wanted = XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_POSITION_TRACKED_BIT;
+               m_controllerPoses[hand].tracked = spaces[hand] != XR_NULL_HANDLE
+                  && xrLocateSpace(spaces[hand], m_referenceSpace, renderLayerInfo.predictedDisplayTime, &location) == XR_SUCCESS && (location.locationFlags & wanted) == wanted;
+               if (m_controllerPoses[hand].tracked)
+                  m_controllerPoses[hand].position = { location.pose.position.x, location.pose.position.y, location.pose.position.z };
+            }
+            // Compare with the right side of the head
+            const XrQuaternionf& q = views[0].pose.orientation;
+            const Vertex3Ds headRight { 1.f - 2.f * (q.y * q.y + q.z * q.z), 2.f * (q.x * q.y + q.w * q.z), 2.f * (q.x * q.z - q.w * q.y) };
+            const Vertex3Ds axis = m_controllerPoses[1].position - m_controllerPoses[0].position;
+            m_controllersSwapped = axis.x * headRight.x + axis.y * headRight.y + axis.z * headRight.z < 0.f;
+         }
 
          // Continuous space positioning based on controller pose (for setup where controllers can be placed along a VR cabinet and used for XR play)
          if (m_controllerViewCentering)
@@ -1302,31 +1325,9 @@ void VRDevice::RenderFrame(RenderDevice* rd, const std::function<void(RenderTarg
 
             if (leftControllerActive && rightControllerActive)
             {
-               const PinTable* const table = g_pplayer->m_ptable;
-
-               const vec3 rightPos = vec3(rightSpaceLocation.pose.position.x, rightSpaceLocation.pose.position.y, rightSpaceLocation.pose.position.z);
-               const vec3 leftPos = vec3(leftSpaceLocation.pose.position.x, leftSpaceLocation.pose.position.y, leftSpaceLocation.pose.position.z);
-               const vec3 centerPos = -(rightPos + leftPos) * (float)(0.5 * 100.);
-               const vec3 lockbarAxis = rightPos - leftPos;
-               const float lockbarAngle = atan2f(-lockbarAxis.z, lockbarAxis.x);
-               m_headsetViewCentering = false;
-               m_lockbarSetByControllers = true;
-               m_lockbarWidth = lockbarAxis.Length() * 100.f * table->m_settings.GetPlayerVR_ControllerLockbarScale();
-               
-               // Update fixed scaling, considering lockbar size to be the width of the playfield + 2"1/4
-               const float tableWidth = VPUTOCM(table->m_right - table->m_left) + 2.25f * 2.54f;
-               const float scale = clamp(m_lockbarWidth / tableWidth, 0.1f, 2.0f);
-
-               const float c = cosf(lockbarAngle);
-               const float s = sinf(lockbarAngle);
-               const float dx = centerPos.x;
-               const float dy = centerPos.z;
-               m_lockbarHeight = -centerPos.y;
-               m_orientation = RADTOANG(lockbarAngle);
-               m_tablePos.x = dx * c - dy * s;
-               m_tablePos.y = dx * s + dy * c + table->m_settings.GetPlayerVR_ControllerCabYOffset() + lockbarToPlayfield * scale;
-               m_tablePos.z = 0.f;
-               m_worldDirty = true;
+               const XrVector3f& left = leftSpaceLocation.pose.position;
+               const XrVector3f& right = rightSpaceLocation.pose.position;
+               PlaceTableFromControllers({ left.x, left.y, left.z }, { right.x, right.y, right.z });
             }
          }
 
@@ -1657,6 +1658,48 @@ void VRDevice::UpdateVRPosition(PartGroupData::SpaceReference spaceRef, ModelVie
       mvp.SetProj(eye, proj[eye]);
    }
 }
+
+#if defined(ENABLE_XR)
+void VRDevice::GetControllerPoses(ControllerPose& left, ControllerPose& right) const
+{
+   const std::lock_guard lock(m_controllerPoseMutex);
+   left = m_controllerPoses[0];
+   right = m_controllerPoses[1];
+}
+
+void VRDevice::PlaceTableFromControllers(const Vertex3Ds& leftPos, const Vertex3Ds& rightPos)
+{
+   const PinTable* const table = g_pplayer->m_ptable;
+   const Vertex3Ds lockbarAxis = rightPos - leftPos;
+   const float lockbarAngle = atan2f(-lockbarAxis.z, lockbarAxis.x);
+   m_headsetViewCentering = false;
+   m_lockbarSetByControllers = true;
+   m_lockbarWidth = lockbarAxis.Length() * 100.f * table->m_settings.GetPlayerVR_ControllerLockbarScale();
+
+   // Update fixed scaling, considering lockbar size to be the width of the playfield + 2"1/4
+   const float tableWidth = VPUTOCM(table->m_right - table->m_left) + 2.25f * 2.54f;
+   const float scale = clamp(m_lockbarWidth / tableWidth, 0.1f, 2.0f);
+
+   const float c = cosf(lockbarAngle);
+   const float s = sinf(lockbarAngle);
+   const float dx = -(rightPos.x + leftPos.x) * 50.f; // Opposite of the center, in centimeters
+   const float dy = -(rightPos.z + leftPos.z) * 50.f;
+   m_lockbarHeight = (rightPos.y + leftPos.y) * 50.f;
+   m_orientation = RADTOANG(lockbarAngle);
+   m_tablePos.x = dx * c - dy * s;
+   m_tablePos.y = dx * s + dy * c + table->m_settings.GetPlayerVR_ControllerCabYOffset() + LockbarToPlayfield * scale;
+   m_tablePos.z = 0.f;
+   m_worldDirty = true;
+}
+
+void VRDevice::SaveArcadePlacement()
+{
+   m_lockbarSetByControllers = false; // Now the size selected by the user: do not get back to the previous one
+   g_app->m_settings.SetPlayer_LockbarWidth(m_lockbarWidth, false);
+   g_app->m_settings.SetPlayer_LockbarHeight(m_lockbarHeight, false);
+   SaveVRSettings(g_app->m_settings);
+}
+#endif
 
 void VRDevice::RecenterTable()
 {

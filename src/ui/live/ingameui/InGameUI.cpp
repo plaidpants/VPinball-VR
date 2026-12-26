@@ -5,6 +5,7 @@
 #include "InGameUI.h"
 #include "ui/live/LiveUI.h"
 
+#include "ArcadeControllerPage.h"
 #include "AudioSettingsPage.h"
 #include "CabinetSettingsPage.h"
 #include "DisplayProfileSettingsPage.h"
@@ -52,6 +53,12 @@ InGameUI::InGameUI(LiveUI &liveUI)
    AddPage("table/options"s, []() { return std::make_unique<TableOptionsPage>(); });
    AddPage("table/rules"s, []() { return std::make_unique<TableRulesPage>(); });
    AddPage("plugins/homepage"s, []() { return std::make_unique<PluginHomePage>(); });
+#ifdef ENABLE_XR
+   AddPage("arcade/detected"s, []() { return std::make_unique<ArcadeControllerPage>(ArcadeControllerPage::Step::Detected); });
+   AddPage("arcade/connect"s, []() { return std::make_unique<ArcadeControllerPage>(ArcadeControllerPage::Step::Connect); });
+   AddPage("arcade/align"s, []() { return std::make_unique<ArcadeControllerPage>(ArcadeControllerPage::Step::Dock); });
+   AddPage("arcade/inputs"s, []() { return std::make_unique<ArcadeControllerPage>(ArcadeControllerPage::Step::Inputs); });
+#endif
    AddPage("misc/systeminfo"s, []() { return std::make_unique<SystemInfoPage>(); });
 }
 
@@ -116,6 +123,7 @@ void InGameUI::Close()
 {
    if (GetActivePage())
       GetActivePage()->Close(false);
+   m_navigationHistory.clear(); // Otherwise the next page would go back to this one
    if (!m_player->IsPlaying(false))
       m_player->SetPlayState(true);
    m_player->m_ptable->FireOptionEvent(PinTable::OptionEventType::EndOfEdit);
